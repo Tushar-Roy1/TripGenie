@@ -104,7 +104,14 @@ def run_itinerary_agent(state: TripState):
 
 # Agent 4: Recommendations
 
+
+# Agent 4: Recommendations
 def run_recommendation_agent(state: TripState):
+
+    # Keep only concise context needed for recommendations
+    destination_context = state["destination_result"][:2500]
+    budget_context = state["budget_result"][:1500]
+    itinerary_context = state["itinerary_result"][:2500]
 
     # Step 1: Generate structured recommendations
     result = recommendation_agent(
@@ -114,9 +121,9 @@ def run_recommendation_agent(state: TripState):
         currency=state["currency"],
         travelers=state["travelers"],
         pace=state["pace"],
-        destination_context=state["destination_result"],
-        budget_context=state["budget_result"],
-        itinerary_context=state["itinerary_result"],
+        destination_context=destination_context,
+        budget_context=budget_context,
+        itinerary_context=itinerary_context,
         itinerary_validation_context=str(
             state["itinerary_validation"]
         )
