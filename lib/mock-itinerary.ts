@@ -93,6 +93,7 @@ export const mockItinerary: TripDay[] = [
 
 
 
+
 export function parseAIItinerary(itinerary: string): TripDay[] {
   const normalized = itinerary
     .replace(/[\u00A0\u202F\u2007]/g, " ")
@@ -100,7 +101,7 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
     .replace(/\uFEFF/g, "");
 
   const daySections = normalized.split(
-    /(?=^#{1,3}\s*Day\s*\d+\s*[–—-])/im
+    /(?=^\s*(?:#{1,3}\s*)?(?:\*\*)?Day\s*\d+(?:\s*[–—-]\s*.*?)?(?:\*\*)?\s*$)/im
   );
 
   const parsedDays: TripDay[] = [];
@@ -113,13 +114,13 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
 
   for (const section of daySections) {
     const heading = section.match(
-      /^#{1,3}\s*Day\s*(\d+)\s*[–—-]\s*(.+)$/im
+      /^\s*(?:#{1,3}\s*)?(?:\*\*)?Day\s*(\d+)(?:\s*[–—-]\s*(.*?))?(?:\*\*)?\s*$/im
     );
 
     if (!heading) continue;
 
     const dayNumber = Number(heading[1]);
-    const dayTitle = heading[2].trim();
+    const dayTitle = heading[2]?.trim() || `Day ${dayNumber}`;
 
     const activities: Activity[] = [];
 
@@ -134,7 +135,7 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
 
     for (const line of lines) {
       const periodMatch = line.match(
-        /^\s*\*\*(Morning|Afternoon|Evening)\*\*/i
+        /^\s*[*_]{1,2}(Morning|Afternoon|Evening)[*_]{1,2}\s*$/i
       );
 
       if (periodMatch) {
@@ -150,20 +151,25 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
 
       const cleaned = bullet.replace(/\*\*/g, "").trim();
 
-      const colonIndex = cleaned.indexOf(":");
+      const separatorMatch = cleaned.match(/\s+[–—-]\s+/);
+
+      const separatorIndex = separatorMatch
+        ? separatorMatch.index!
+        : -1;
 
       const name =
-        colonIndex !== -1
-          ? cleaned.slice(0, colonIndex).trim()
+        separatorIndex !== -1
+          ? cleaned.slice(0, separatorIndex).trim()
           : cleaned;
 
       const description =
-        colonIndex !== -1
-          ? cleaned.slice(colonIndex + 1).trim()
+        separatorIndex !== -1
+          ? cleaned.slice(
+              separatorIndex + separatorMatch![0].length
+            ).trim()
           : cleaned;
 
       const slotIndex = periodActivityCount[currentPeriod];
-
       const availableSlots = timeSlots[currentPeriod];
 
       const time =
@@ -185,11 +191,13 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
       });
     }
 
-    parsedDays.push({
-      day: dayNumber,
-      title: dayTitle,
-      activities,
-    });
+    if (activities.length > 0) {
+      parsedDays.push({
+        day: dayNumber,
+        title: dayTitle,
+        activities,
+      });
+    }
   }
 
   return parsedDays;
