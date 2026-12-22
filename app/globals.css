@@ -1205,6 +1205,74 @@ input::placeholder {
   cursor: default;
 }
 
+
+/* Add to itinerary day selector */
+.day-selector {
+  margin-top: 16px;
+  padding: 18px;
+  background: #f8f7ff;
+  border: 1px solid #e5e2fa;
+  border-radius: 12px;
+}
+
+.day-selector h4 {
+  margin: 0 0 6px;
+  color: #292543;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.day-selector p {
+  margin: 0 0 14px;
+  color: #77738c;
+  font-size: 13px;
+}
+
+.day-selector select {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #dedaf5;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #292543;
+  font-size: 14px;
+  outline: none;
+  cursor: pointer;
+}
+
+.day-selector select:focus {
+  border-color: #6558e8;
+  box-shadow: 0 0 0 3px rgba(101, 88, 232, 0.12);
+}
+
+.day-selector .confirm-add-button {
+  width: 100%;
+  margin-top: 14px;
+  padding: 12px;
+  border: none;
+  border-radius: 9px;
+  background: #6558e8;
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.day-selector .cancel-add-button {
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid #dedaf5;
+  border-radius: 9px;
+  background: rgb(218, 69, 69);
+  color: #fefeff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.day-selector button:hover {
+  opacity: 0.9;
+}
+
 /* My Itinerary */
 
 .my-itinerary {
@@ -3847,7 +3915,7 @@ input::placeholder {
     display: block;
   }
 
-  .sidebar .profile{
+  .sidebar .profile {
     justify-content: flex-start;
   }
 

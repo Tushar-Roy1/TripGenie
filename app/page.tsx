@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import ItineraryResults from "@/components/itinerary-results";
 import DayWiseItinerary from "@/components/day-wise-itinerary";
 import type { Attraction } from "@/lib/types";
+import { parseAIItinerary } from "@/lib/mock-itinerary";
 
 import {
   Compass,
@@ -75,6 +76,16 @@ function calculateTripDays(
     ) + 1
   );
 }
+function formatAIActivityTime(time: string) {
+  const [hours, minutes] = time.split(":").map(Number);
+
+  const period = hours >= 12 ? "PM" : "AM";
+  const displayHours = hours % 12 || 12;
+
+  return `${String(displayHours).padStart(2, "0")}:${String(
+    minutes
+  ).padStart(2, "0")} ${period}`;
+}
 
 export default function Home() {
   const [destination, setDestination] = useState("");
@@ -89,6 +100,9 @@ export default function Home() {
     useState<string[]>(["Nature", "Food"]);
 
   const [generated, setGenerated] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [aiTripResult, setAiTripResult] = useState<any>(null);
+  const [generationError, setGenerationError] = useState("");
 
   // Shared selected attractions
   const [selectedAttractions, setSelectedAttractions] =
@@ -146,17 +160,58 @@ useEffect(() => {
   }
 }, []);
   // Add attraction without duplicates
-  function handleAddAttraction(attraction: Attraction) {
-    setSelectedAttractions((current) => {
-      if (
-        current.some((item) => item.id === attraction.id)
-      ) {
-        return current;
-      }
+ function handleAddAttraction(
+  attraction: Attraction,
+  day: number
+) {
+  // Add attraction to selected attractions
+  setSelectedAttractions((current) => {
+    if (current.some((item) => item.id === attraction.id)) {
+      return current;
+    }
 
-      return [...current, attraction];
-    });
-  }
+    return [...current, attraction];
+  });
+
+  // Assign attraction to the selected day
+  handleAssignAttraction(attraction.id, day - 1);
+
+  // Give the new attraction a default time
+ // Find the next available time on the selected day
+const dayActivities = dayAssignments[day - 1] || [];
+
+const usedTimes = dayActivities.map(
+  (id) => activityTimes[id]
+);
+
+const availableTimes = [
+  "09:00 AM",
+  "10:00 AM",
+  "10:30 AM",
+  "11:00 AM",
+  "11:30 AM",
+  "12:00 PM",
+  "01:00 PM",
+  "02:00 PM",
+  "02:30 PM",
+  "03:00 PM",
+  "04:00 PM",
+  "05:00 PM",
+  "06:00 PM",
+  "07:00 PM",
+  "07:30 PM",
+  "08:00 PM",
+];
+
+const nextAvailableTime =
+  availableTimes.find((time) => !usedTimes.includes(time)) ||
+  "";
+
+setActivityTimes((current) => ({
+  ...current,
+  [attraction.id]: nextAvailableTime,
+}));
+}
 
   // Remove an attraction from its assigned day
   function handleRemoveAssignment(attractionId: string) {
@@ -202,15 +257,49 @@ useEffect(() => {
     });
   }
 
-  function handleSetActivityTime(
+
+function handleSetActivityTime(
   attractionId: string,
   time: string
 ) {
+  const selectedActivity = selectedAttractions.find(
+    (item) => item.id === attractionId
+  );
+
+  if (!selectedActivity) return;
+
+  const dayIndex = Object.entries(dayAssignments).find(
+    ([, ids]) => ids.includes(attractionId)
+  )?.[0];
+
+  const activitiesOnSameDay = dayIndex
+    ? dayAssignments[Number(dayIndex)] ?? []
+    : [];
+
+  const conflictingActivity = activitiesOnSameDay.find((id) => {
+    if (id === attractionId) return false;
+
+    return activityTimes[id] === time;
+  });
+
+  if (conflictingActivity) {
+    const conflict = selectedAttractions.find(
+      (item) => item.id === conflictingActivity
+    );
+
+    alert(
+      `Another activity "${conflict?.name}" is already scheduled at ${time}. Please choose another time.`
+    );
+
+    return;
+  }
+
   setActivityTimes((current) => ({
     ...current,
     [attractionId]: time,
   }));
 }
+
 
 function handleSetActivityDuration(
   attractionId: string,
@@ -224,12 +313,28 @@ function handleSetActivityDuration(
 
   // Remove attraction completely from itinerary
   function handleRemoveAttraction(id: string) {
-    setSelectedAttractions((current) =>
-      current.filter((item) => item.id !== id)
-    );
+  // Remove attraction
+  setSelectedAttractions((current) =>
+    current.filter((item) => item.id !== id)
+  );
 
-    handleRemoveAssignment(id);
-  }
+  // Remove day assignment
+  handleRemoveAssignment(id);
+
+  // Clear visit time
+  setActivityTimes((current) => {
+    const updated = { ...current };
+    delete updated[id];
+    return updated;
+  });
+
+  // Clear duration
+  setActivityDurations((current) => {
+    const updated = { ...current };
+    delete updated[id];
+    return updated;
+  });
+}
 
   // Toggle travel interests
   function toggleInterest(interest: string) {
@@ -241,40 +346,132 @@ function handleSetActivityDuration(
   }
 
   // Submit trip form
-  function handleSubmit(
-    event: React.FormEvent<HTMLFormElement>
-  ) {
-    event.preventDefault();
 
-    if (!startDate || !endDate) {
-      alert("Please select your travel dates.");
-      return;
+async function handleSubmit(
+  event: React.FormEvent<HTMLFormElement>
+) {
+  event.preventDefault();
+
+  if (!startDate || !endDate) {
+    alert("Please select your travel dates.");
+    return;
+  }
+
+  if (endDate < startDate) {
+    alert("End date must be on or after the start date.");
+    return;
+  }
+
+  const duration = calculateTripDays(startDate, endDate);
+
+  if (duration > 14) {
+    alert("For our MVP, please choose a trip of 14 days or less.");
+    return;
+  }
+
+  if (selectedInterests.length === 0) {
+    alert("Please select at least one travel interest.");
+    return;
+  }
+
+  setIsGenerating(true);
+  setGenerationError("");
+  setAiTripResult(null);
+
+  try {
+    const response = await fetch("/api/ai-trip", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        destination,
+        duration,
+        travelers: Number(travelers),
+        budget: Number(budget),
+        currency,
+        interests: selectedInterests,
+        pace,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(
+        data.message || "Unable to generate your trip."
+      );
     }
 
-    if (endDate < startDate) {
-      alert("End date must be on or after the start date.");
-      return;
-    }
+   // Parse AI-generated itinerary
+const parsedDays = parseAIItinerary(data.itinerary || "");
 
-    const duration = calculateTripDays(
-      startDate,
-      endDate
+if (parsedDays.length === 0) {
+  throw new Error("Could not parse the generated itinerary.");
+}
+
+// Convert AI activities into shared Attraction objects
+
+const aiAttractions: Attraction[] = parsedDays.flatMap((day) =>
+  day.activities.map((activity) => ({
+    id: activity.id,
+    name: activity.name,
+    position: null,
+    category: activity.category,
+    address: activity.location || null,
+    website: null,
+    openingHours: null,
+    source: "ai" as const,
+    description: activity.description,
+    time: activity.time,
+    duration: activity.duration,
+    estimatedCost: activity.estimatedCost,
+    day: day.day,
+    dayLocation: activity.location || day.title,
+  }))
+);
+
+
+// Automatically assign activities to their respective days
+const assignments: Record<number, string[]> = {};
+
+const times: Record<string, string> = {};
+
+parsedDays.forEach((day) => {
+  const dayIndex = day.day - 1;
+
+  assignments[dayIndex] = day.activities.map(
+    (activity) => activity.id
+  );
+
+  day.activities.forEach((activity) => {
+    times[activity.id] = formatAIActivityTime(activity.time);
+  });
+});
+
+setSelectedAttractions(aiAttractions);
+setDayAssignments(assignments);
+setActivityTimes(times);
+setActivityDurations({});
+setAiTripResult(data);
+setGenerated(true);
+
+  } catch (error) {
+    console.error("Trip generation error:", error);
+
+    setGenerationError(
+      error instanceof Error
+        ? error.message
+        : "Something went wrong."
     );
 
-    if (duration > 14) {
-      alert(
-        "For our MVP, please choose a trip of 14 days or less."
-      );
-      return;
-    }
+    setGenerated(false);
 
-    if (selectedInterests.length === 0) {
-      alert("Please select at least one travel interest.");
-      return;
-    }
-
-    setGenerated(true);
+  } finally {
+    setIsGenerating(false);
   }
+}
+
   // Save complete itinerary to localStorage
 function handleSaveTrip() {
   const newTrip = {
@@ -673,13 +870,20 @@ const updatedTrips = editingTripId
           </div>
 
           <button
-            className="generate-button"
-            type="submit"
-          >
-            <Sparkles size={19} />
-            Generate my trip
-            <ChevronRight size={19} />
-          </button>
+  className="generate-button"
+  type="submit"
+  disabled={isGenerating}
+>
+  <Sparkles size={19} />
+  {isGenerating ? "Generating your trip..." : "Generate my trip"}
+  <ChevronRight size={19} />
+</button>
+
+{generationError && (
+  <p role="alert" style={{ color: "red" }}>
+    {generationError}
+  </p>
+)}
 
           <p className="form-note">
             <Sparkles size={14} />
@@ -688,23 +892,29 @@ const updatedTrips = editingTripId
         </form>
 
         {/* Generated trip */}
-        {generated && (
-          <>
-            <ItineraryResults
-              destination={destination}
-              currency={currency}
-              budget={Number(budget)}
-            />
+       
+{generated && (
+  <>
+    {aiTripResult?.itinerary && (
+      <ItineraryResults
+        destination={destination}
+        currency={currency}
+        budget={Number(budget)}
+        itinerary={aiTripResult.itinerary}
+      />
+    )}
 
-            <TripMap
-              destination={destination}
-              startDate={startDate}
-              endDate={endDate}
-              tripDays={tripDays}
-              selectedAttractions={selectedAttractions}
-              onAddAttraction={handleAddAttraction}
-              onRemoveAttraction={handleRemoveAttraction}
-            />
+    <TripMap
+      destination={destination}
+      startDate={startDate}
+      endDate={endDate}
+      tripDays={tripDays}
+      selectedAttractions={selectedAttractions}
+      onAddAttraction={handleAddAttraction}
+      onRemoveAttraction={handleRemoveAttraction}
+      itinerary={aiTripResult?.itinerary ?? ""}
+    />
+
 
             <DayWiseItinerary
               activityTimes={activityTimes}
@@ -718,6 +928,7 @@ const updatedTrips = editingTripId
               onRemoveAssignment={handleRemoveAssignment}
               activityDurations={activityDurations}
               onSetActivityDuration={handleSetActivityDuration}
+              onRemoveAttraction={handleRemoveAttraction}
             />
             
 <div className="print-itinerary">
@@ -742,7 +953,7 @@ const updatedTrips = editingTripId
 
     {Array.from({ length: tripDays }, (_, index) => {
       const dayNumber = index + 1;
-      const assignedIds = dayAssignments[dayNumber] || [];
+      const assignedIds = dayAssignments[index] || [];
 
       const dayDate = new Date(`${startDate}T00:00:00`);
       dayDate.setDate(dayDate.getDate() + index);

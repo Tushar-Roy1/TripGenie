@@ -25,6 +25,7 @@ type DayWiseItineraryProps = {
     dayIndex: number
   ) => void;
   onRemoveAssignment: (attractionId: string) => void;
+  onRemoveAttraction: (attractionId: string) => void;
   activityTimes: Record<string, string>;
   onSetActivityTime: (
     attractionId: string,
@@ -90,6 +91,7 @@ export default function DayWiseItinerary({
   dayAssignments,
   onAssignAttraction,
   onRemoveAssignment,
+  onRemoveAttraction,
   activityTimes,
   onSetActivityTime,
   activityDurations,
@@ -590,38 +592,45 @@ const hasOverlappingActivities =
     >
       <option value="">Choose time</option>
 
-      {[
-        "09:00 AM",
-        "11:00 AM",
-        "12:00 PM",
-        "12:30 PM",
-        "01:00 PM",
-        "02:00 PM",
-        "03:00 PM",
-        "04:00 PM",
-        "05:00 PM",
-        "06:00 PM",
-        "07:00 PM",
-      ].map((time) => {
-        const hasConflict =
-          activityTimes[place.id] !== time &&
-          hasScheduleConflict(
-            place.id,
-            time,
-            activityDurations[place.id] || 60
-          );
+{[
+  "09:00 AM",
+  "10:00 AM",
+  "10:30 AM",
+  "11:00 AM",
+  "11:30 AM",
+  "12:00 PM",
+  "12:30 PM",
+  "01:00 PM",
+  "02:00 PM",
+  "02:30 PM",
+  "03:00 PM",
+  "04:00 PM",
+  "05:00 PM",
+  "06:00 PM",
+  "07:00 PM",
+  "07:30 PM",
+  "08:00 PM",
+].map((time) => {
+  const hasConflict =
+    activityTimes[place.id] !== time &&
+    hasScheduleConflict(
+      place.id,
+      time,
+      activityDurations[place.id] || 60
+    );
 
-        return (
-          <option
-            key={time}
-            value={time}
-            disabled={hasConflict}
-          >
-            {time}
-            {hasConflict ? " (Schedule conflict)" : ""}
-          </option>
-        );
-      })}
+  return (
+    <option
+      key={time}
+      value={time}
+      disabled={hasConflict}
+    >
+      {time}
+      {hasConflict ? " (Schedule conflict)" : ""}
+    </option>
+  );
+})}
+
     </select>
   </div>
 
@@ -809,6 +818,15 @@ const hasOverlappingActivities =
                       ))}
                     </select>
                   </div>
+                  <button
+  type="button"
+  className="remove-activity-button"
+  onClick={() => onRemoveAttraction(place.id)}
+  aria-label={`Delete ${place.name}`}
+  title="Delete permanently"
+>
+  <Trash2 size={16} />
+</button>
                 </div>
               );
             })}

@@ -12,12 +12,16 @@ type GeoapifyFeature = {
     address_line2?: string;
     website?: string;
     opening_hours?: string;
-    lat?: number;
-    lon?: number;
   };
   geometry?: {
     coordinates?: [number, number];
   };
+};
+
+type GeocodeResult = {
+  lat?: number;
+  lon?: number;
+  formatted?: string;
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -30,41 +34,49 @@ const CATEGORY_LABELS: Record<string, string> = {
   "leisure.park": "Park",
 };
 
-function getCategory(categories: string[] = []) {
-  const priority = [
-    "entertainment.museum",
-    "building.historic",
-    "heritage",
-    "tourism.sights",
-    "tourism.attraction",
-    "entertainment.culture",
-    "leisure.park",
-  ];
+const CATEGORY_PRIORITY = [
+  "entertainment.museum",
+  "heritage",
+  "tourism.attraction",
+  "tourism.sights",
+  "entertainment.culture",
+  "building.historic",
+  "leisure.park",
+];
 
-  for (const category of priority) {
+const CATEGORIES = CATEGORY_PRIORITY.join(",");
+
+const UNWANTED_NAME_PATTERN =
+  /\b(anchor|dredger|boiler|machinery|factory|industrial|workshop|warehouse|power station|substation|plant|quarry|mine|construction|pipeline|sewage|water treatment|pump house|railway signal|signal box|transformer|depot|shipyard|port equipment)\b/i;
+
+function getCategory(categories: string[] = []) {
+  for (const category of CATEGORY_PRIORITY) {
     if (categories.includes(category)) {
       return CATEGORY_LABELS[category];
     }
   }
 
-  return "Tourist Attraction";
+  return null;
 }
 
 function getAttractionScore(category: string) {
   const scores: Record<string, number> = {
+    Museum: 7,
+    "Heritage Site": 6,
+    "Tourist Attraction": 6,
     Landmark: 5,
-    Museum: 4,
-    "Heritage Site": 4,
-    "Historic Building": 3,
-    "Cultural Site": 3,
-    "Tourist Attraction": 2,
-    Park: 1,
+    "Cultural Site": 4,
+    "Historic Building": 4,
+    Park: 3,
   };
 
   return scores[category] ?? 0;
 }
 
-function isUsefulAttraction(name: string) {
+function isUsefulAttraction(
+  name: string,
+  categories: string[] = []
+) {
   const cleanedName = name.trim();
 
   if (!cleanedName || cleanedName.length < 3) {
@@ -75,37 +87,37 @@ function isUsefulAttraction(name: string) {
     return false;
   }
 
+  if (UNWANTED_NAME_PATTERN.test(cleanedName)) {
+    return false;
+  }
+
   const unwantedNames = [
     "unknown",
     "unnamed",
     "attraction",
     "tourism",
     "point of interest",
+    "landmark",
   ];
 
-  return !unwantedNames.includes(cleanedName.toLowerCase());
+  if (unwantedNames.includes(cleanedName.toLowerCase())) {
+    return false;
+  }
+
+  return categories.some((category) =>
+    CATEGORY_PRIORITY.includes(category)
+  );
 }
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
 
-    const lat = Number(searchParams.get("lat"));
-    const lon = Number(searchParams.get("lon"));
+    const query = searchParams.get("q")?.trim();
 
-    if (
-      !Number.isFinite(lat) ||
-      !Number.isFinite(lon) ||
-      lat < -90 ||
-      lat > 90 ||
-      lon < -180 ||
-      lon > 180
-    ) {
-      return NextResponse.json(
-        { error: "Valid latitude and longitude are required." },
-        { status: 400 }
-      );
-    }
+    let lat = Number(searchParams.get("lat"));
+    let lon = Number(searchParams.get("lon"));
+    let locationName = "";
 
     const apiKey = process.env.GEOAPIFY_API_KEY;
 
@@ -116,24 +128,81 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Search by location name.
+    if (query) {
+      const geocodeParams = new URLSearchParams({
+        text: query,
+        format: "json",
+        limit: "1",
+        apiKey,
+      });
+
+      const geocodeResponse = await fetch(
+        `https://api.geoapify.com/v1/geocode/search?${geocodeParams}`,
+        { signal: AbortSignal.timeout(10000) }
+      );
+
+      if (!geocodeResponse.ok) {
+        throw new Error("Unable to locate the requested place.");
+      }
+
+      const geocodeData: {
+        results?: GeocodeResult[];
+      } = await geocodeResponse.json();
+
+      const result = geocodeData.results?.[0];
+
+   if (
+  !result ||
+  !Number.isFinite(result.lat) ||
+  !Number.isFinite(result.lon)
+) {
+  return NextResponse.json({
+    location: {
+      name: query,
+      lat: null,
+      lon: null,
+    },
+    attractions: [],
+    count: 0,
+    message: `No location found for ${query}.`,
+  });
+}
+
+      lat = result.lat!;
+      lon = result.lon!;
+      locationName = result.formatted || query;
+    }
+
+    // Validate coordinates.
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      lat < -90 ||
+      lat > 90 ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Valid latitude and longitude or a place query are required.",
+        },
+        { status: 400 }
+      );
+    }
+
+    // Search nearby tourist attractions.
     const params = new URLSearchParams({
-      categories: [
-        "tourism.attraction",
-        "tourism.sights",
-        "entertainment.museum",
-        "entertainment.culture",
-        "building.historic",
-        "heritage",
-        "leisure.park",
-      ].join(","),
-      filter: `circle:${lon},${lat},5000`,
+      categories: CATEGORIES,
+      filter: `circle:${lon},${lat},7000`,
       bias: `proximity:${lon},${lat}`,
       limit: "50",
       apiKey,
     });
 
     const response = await fetch(
-      `https://api.geoapify.com/v2/places?${params.toString()}`,
+      `https://api.geoapify.com/v2/places?${params}`,
       {
         signal: AbortSignal.timeout(10000),
         next: { revalidate: 3600 },
@@ -141,11 +210,7 @@ export async function GET(request: NextRequest) {
     );
 
     if (!response.ok) {
-      console.error("Geoapify status:", response.status);
-
-      throw new Error(
-        `Geoapify returned ${response.status}`
-      );
+      throw new Error(`Geoapify returned ${response.status}`);
     }
 
     const data: {
@@ -169,8 +234,15 @@ export async function GET(request: NextRequest) {
         }
 
         const name = properties.name.trim();
+        const categories = properties.categories ?? [];
 
-        if (!isUsefulAttraction(name)) {
+        if (!isUsefulAttraction(name, categories)) {
+          return null;
+        }
+
+        const category = getCategory(categories);
+
+        if (!category) {
           return null;
         }
 
@@ -183,18 +255,12 @@ export async function GET(request: NextRequest) {
           return null;
         }
 
-        const uniqueKey = properties.place_id;
-
-        if (seen.has(uniqueKey)) {
+        if (seen.has(properties.place_id)) {
           return null;
         }
 
-        seen.add(uniqueKey);
+        seen.add(properties.place_id);
 
-        const category = getCategory(properties.categories);
-
-        // Use the formatted address when available.
-        // Otherwise combine the available address lines.
         const address =
           properties.formatted ||
           [
@@ -207,10 +273,7 @@ export async function GET(request: NextRequest) {
         return {
           id: properties.place_id,
           name,
-          position: [latitude, longitude] as [
-            number,
-            number
-          ],
+          position: [latitude, longitude] as [number, number],
           category,
           address: address || null,
           website: properties.website || null,
@@ -223,21 +286,26 @@ export async function GET(request: NextRequest) {
           place !== null
       )
       .sort((a, b) => b.score - a.score)
-      .slice(0, 20)
+      .slice(0, 15)
       .map(({ score, ...place }) => place);
 
     return NextResponse.json({
+      location: {
+        name: locationName || query || "Selected coordinates",
+        lat,
+        lon,
+      },
       attractions,
       count: attractions.length,
     });
   } catch (error) {
-  unstable_rethrow(error);
+    unstable_rethrow(error);
 
-  console.error("Places API error:", error);
+    console.error("Places API error:", error);
 
-  return NextResponse.json(
-    { error: "Unable to fetch attractions right now." },
-    { status: 502 }
-  );
-}
+    return NextResponse.json(
+      { error: "Unable to fetch attractions right now." },
+      { status: 502 }
+    );
+  }
 }

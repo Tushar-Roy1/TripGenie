@@ -6,7 +6,7 @@ export type Activity = {
   category: string;
   description: string;
   duration: string;
-  estimatedCost: number;
+  estimatedCost: number | null;
   location: string;
 };
 
@@ -90,3 +90,109 @@ export const mockItinerary: TripDay[] = [
     ],
   },
 ];
+
+
+
+export function parseAIItinerary(itinerary: string): TripDay[] {
+  const normalized = itinerary
+    .replace(/[\u00A0\u202F\u2007]/g, " ")
+    .replace(/\r\n/g, "\n")
+    .replace(/\uFEFF/g, "");
+
+  const daySections = normalized.split(
+    /(?=^#{1,3}\s*Day\s*\d+\s*[–—-])/im
+  );
+
+  const parsedDays: TripDay[] = [];
+
+  const timeSlots: Record<string, string[]> = {
+    morning: ["09:00", "10:30", "11:30"],
+    afternoon: ["13:00", "14:30", "16:00"],
+    evening: ["18:00", "19:30", "20:30"],
+  };
+
+  for (const section of daySections) {
+    const heading = section.match(
+      /^#{1,3}\s*Day\s*(\d+)\s*[–—-]\s*(.+)$/im
+    );
+
+    if (!heading) continue;
+
+    const dayNumber = Number(heading[1]);
+    const dayTitle = heading[2].trim();
+
+    const activities: Activity[] = [];
+
+    const periodActivityCount: Record<string, number> = {
+      morning: 0,
+      afternoon: 0,
+      evening: 0,
+    };
+
+    const lines = section.split("\n");
+    let currentPeriod = "";
+
+    for (const line of lines) {
+      const periodMatch = line.match(
+        /^\s*\*\*(Morning|Afternoon|Evening)\*\*/i
+      );
+
+      if (periodMatch) {
+        currentPeriod = periodMatch[1].toLowerCase();
+        continue;
+      }
+
+      if (!currentPeriod) continue;
+
+      const bullet = line.match(/^\s*-\s+(.+)$/)?.[1];
+
+      if (!bullet) continue;
+
+      const cleaned = bullet.replace(/\*\*/g, "").trim();
+
+      const colonIndex = cleaned.indexOf(":");
+
+      const name =
+        colonIndex !== -1
+          ? cleaned.slice(0, colonIndex).trim()
+          : cleaned;
+
+      const description =
+        colonIndex !== -1
+          ? cleaned.slice(colonIndex + 1).trim()
+          : cleaned;
+
+      const slotIndex = periodActivityCount[currentPeriod];
+
+      const availableSlots = timeSlots[currentPeriod];
+
+      const time =
+        availableSlots[
+          Math.min(slotIndex, availableSlots.length - 1)
+        ];
+
+      periodActivityCount[currentPeriod]++;
+
+      activities.push({
+        id: crypto.randomUUID(),
+        time,
+        name,
+        category: "Activity",
+        description: description || name,
+        duration: "Not specified",
+        estimatedCost: null,
+        location: dayTitle,
+      });
+    }
+
+    parsedDays.push({
+      day: dayNumber,
+      title: dayTitle,
+      activities,
+    });
+  }
+
+  return parsedDays;
+}
+
+

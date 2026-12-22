@@ -33,6 +33,116 @@ type PlacesResponse = {
   error?: string;
 };
 
+function hasPosition(
+  attraction: Attraction
+): attraction is Attraction & {
+  position: [number, number];
+} {
+  return attraction.position !== null;
+}
+
+// AI itinerary location type
+type DayLocation = {
+  day: number;
+  name: string;
+};
+
+type DayAttraction = Attraction & {
+  day: number;
+  dayLocation: string;
+};
+
+// Normalize attraction names so punctuation and spacing do not affect matching.
+function normalizeName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+// Compare names to catch small spelling differences from places data providers.
+function calculateNameSimilarity(a: string, b: string): number {
+  const first = normalizeName(a);
+  const second = normalizeName(b);
+
+  if (first === second) return 1;
+  if (!first || !second) return 0;
+
+  const matrix = Array.from(
+    { length: first.length + 1 },
+    () => Array(second.length + 1).fill(0)
+  );
+
+  for (let i = 0; i <= first.length; i++) matrix[i][0] = i;
+  for (let j = 0; j <= second.length; j++) matrix[0][j] = j;
+
+  for (let i = 1; i <= first.length; i++) {
+    for (let j = 1; j <= second.length; j++) {
+      const cost = first[i - 1] === second[j - 1] ? 0 : 1;
+
+      matrix[i][j] = Math.min(
+        matrix[i - 1][j] + 1,
+        matrix[i][j - 1] + 1,
+        matrix[i - 1][j - 1] + cost
+      );
+    }
+  }
+
+  const distance = matrix[first.length][second.length];
+  return 1 - distance / Math.max(first.length, second.length);
+}
+
+// Remove likely duplicates while preserving the first result.
+function removeDuplicateAttractions(
+  attractions: DayAttraction[]
+): DayAttraction[] {
+  const unique: DayAttraction[] = [];
+
+  for (const attraction of attractions) {
+    const duplicate = unique.some((existing) => {
+      const sameLocation =
+        existing.dayLocation.trim().toLowerCase() ===
+        attraction.dayLocation.trim().toLowerCase();
+
+      const sameCategory =
+        existing.category.trim().toLowerCase() ===
+        attraction.category.trim().toLowerCase();
+
+      const similarName =
+        calculateNameSimilarity(existing.name, attraction.name) >= 0.82;
+
+      return sameLocation && sameCategory && similarName;
+    });
+
+    if (!duplicate) {
+      unique.push(attraction);
+    }
+  }
+
+  return unique;
+}
+
+// Extract day-wise locations from AI itinerary
+
+
+function extractDayLocations(itinerary: string): DayLocation[] {
+  const normalized = itinerary
+    .replace(/[\u00A0\u202F\u2007]/g, " ")
+    .replace(/\r\n/g, "\n")
+    .replace(/\uFEFF/g, "");
+
+  const matches = normalized.matchAll(
+    /^#{1,3}\s*Day\s*(\d+)\s*[–—-]\s*(.+)$/gim
+  );
+
+  return Array.from(matches, (match) => ({
+    day: Number(match[1]),
+    name: match[2]
+      .trim()
+      .replace(/\s*\([^)]*\)/g, "")
+      .trim(),
+  }));
+}
+
+
+
 // Destination marker
 const destinationIcon = L.divIcon({
   className: "",
@@ -164,6 +274,7 @@ export default function TripMap({
   startDate,
   endDate,
   tripDays,
+  itinerary,
   selectedAttractions,
   onAddAttraction,
   onRemoveAttraction,
@@ -172,8 +283,9 @@ export default function TripMap({
   startDate: string;
   endDate: string;
   tripDays: number;
+  itinerary: string;
   selectedAttractions: Attraction[];
-  onAddAttraction: (attraction: Attraction) => void;
+  onAddAttraction: (attraction: Attraction, day: number) => void;
   onRemoveAttraction: (id: string) => void;
 }) {
   const [searchResult, setSearchResult] =
@@ -190,10 +302,16 @@ export default function TripMap({
     useState("");
 
   const [attractions, setAttractions] =
-    useState<Attraction[]>([]);
+    useState<DayAttraction[]>([]);
 
   const [selectedAttraction, setSelectedAttraction] =
     useState<string | null>(null);
+    const [showDaySelector, setShowDaySelector] = useState(false);
+
+const [selectedDay, setSelectedDay] = useState(1);
+
+const [pendingAttraction, setPendingAttraction] =
+  useState<Attraction | null>(null);
 
   const [focusedPosition, setFocusedPosition] =
     useState<[number, number] | null>(null);
@@ -211,15 +329,17 @@ export default function TripMap({
   }
 
   // Add attraction to shared itinerary
-  function addToItinerary(id: string) {
-    const attraction = attractions.find(
-      (item) => item.id === id
-    );
+function addToItinerary(id: string) {
+  const attraction = attractions.find(
+    (item) => item.id === id
+  );
 
-    if (attraction && !isAdded(id)) {
-      onAddAttraction(attraction);
-    }
+  if (attraction && !isAdded(id)) {
+    setPendingAttraction(attraction);
+    setSelectedDay(1);
+    setShowDaySelector(true);
   }
+}
 
   // Fetch attractions from Geoapify backend
   async function findAttractions(lat: number, lon: number) {
@@ -240,11 +360,18 @@ export default function TripMap({
         );
       }
 
-      const results = data.attractions ?? [];
+      const results: DayAttraction[] = (data.attractions ?? []).map(
+        (attraction) => ({
+          ...attraction,
+          day: 1,
+          dayLocation: destination,
+        })
+      );
 
-      setAttractions(results);
+      const uniqueResults = removeDuplicateAttractions(results);
+      setAttractions(uniqueResults);
 
-      if (results.length === 0) {
+      if (uniqueResults.length === 0) {
         setError("No tourist attractions found nearby.");
       }
     } catch (err) {
@@ -259,72 +386,142 @@ export default function TripMap({
   }
 
   // Find destination coordinates
-  async function findDestination() {
-    const query = destination.trim();
 
-    if (!query) {
-      setError("Please enter a destination first.");
-      return;
+// Find destination and attractions for each AI itinerary location
+async function findDestination() {
+  const query = destination.trim();
+
+  if (!query) {
+    setError("Please enter a destination first.");
+    return;
+  }
+
+  setLoading(true);
+  setError("");
+  setAttractions([]);
+  setSearchResult(null);
+  setSearchedDestination("");
+  setSelectedAttraction(null);
+  setFocusedPosition(null);
+
+  try {
+    // First, find the main destination coordinates
+    const params = new URLSearchParams({
+      q: query,
+      format: "jsonv2",
+      limit: "1",
+    });
+
+    const response = await fetch(
+      `https://nominatim.openstreetmap.org/search?${params.toString()}`,
+      {
+        headers: {
+          Accept: "application/json",
+        },
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error("Destination service is unavailable.");
     }
 
-    setLoading(true);
-    setError("");
+    const results: GeoResult[] = await response.json();
 
-    setAttractions([]);
-    setSearchResult(null);
-    setSearchedDestination("");
-    setSelectedAttraction(null);
-    setFocusedPosition(null);
+    if (results.length === 0) {
+      throw new Error("Destination not found. Try another location.");
+    }
 
-    try {
-      const params = new URLSearchParams({
-        q: query,
-        format: "jsonv2",
-        limit: "1",
-      });
+    const location = results[0];
 
-      const response = await fetch(
-        `https://nominatim.openstreetmap.org/search?${params.toString()}`,
-        {
-          headers: {
-            Accept: "application/json",
-          },
-        }
-      );
+    setSearchResult(location);
 
-      if (!response.ok) {
-        throw new Error(
-          "Destination service is unavailable."
-        );
-      }
+    // Extract locations from the AI-generated itinerary
+    const dayLocations = extractDayLocations(itinerary);
 
-      const results: GeoResult[] = await response.json();
-
-      if (results.length === 0) {
-        throw new Error(
-          "Destination not found. Try another location."
-        );
-      }
-
-      const location = results[0];
-
-      setSearchResult(location);
+    // Fallback to the main destination if no day headings are found
+    if (dayLocations.length === 0) {
       setSearchedDestination(query);
 
       await findAttractions(
         Number(location.lat),
         Number(location.lon)
       );
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong."
-      );
-    } finally {
-      setLoading(false);
+
+      return;
     }
+
+    setAttractionsLoading(true);
+
+    // Search Geoapify for each day's location
+ 
+const dayResults = await Promise.all(
+  dayLocations.map(async (dayLocation) => {
+    const placeQuery = `${dayLocation.name}, ${destination}`;
+
+    try {
+      const placesResponse = await fetch(
+        `/api/places?q=${encodeURIComponent(placeQuery)}`
+      );
+
+      const data: PlacesResponse = await placesResponse.json();
+
+      if (!placesResponse.ok) {
+        throw new Error(
+          data.error ||
+            `Unable to find places near ${dayLocation.name}.`
+        );
+      }
+
+      return (data.attractions ?? []).map((attraction) => ({
+        ...attraction,
+        day: dayLocation.day,
+        dayLocation: dayLocation.name,
+      })) as DayAttraction[];
+
+    } catch (error) {
+      console.error(
+        `Attraction search failed for Day ${dayLocation.day}:`,
+        error
+      );
+
+      return [];
+    }
+  })
+);
+
+
+    // Combine results and remove likely duplicates by name and location.
+    
+const combinedResults = dayResults.flat();
+
+// Remove duplicates while preserving day-wise grouping
+const uniqueResults = removeDuplicateAttractions(combinedResults);
+
+// Sort attractions by itinerary day
+uniqueResults.sort((a, b) => a.day - b.day);
+
+setAttractions(uniqueResults);
+
+    setSearchedDestination(
+      dayLocations.map((item) => item.name).join(", ")
+    );
+
+    if (uniqueResults.length === 0) {
+      setError("No attractions found for the itinerary locations.");
+    }
+
+  } catch (err) {
+    setError(
+      err instanceof Error
+        ? err.message
+        : "Something went wrong."
+    );
+  } finally {
+    setAttractionsLoading(false);
+    setLoading(false);
   }
+}
+
 
   // Calculate map center
   const center: [number, number] = searchResult
@@ -441,25 +638,25 @@ export default function TripMap({
           showCoverageOnHover={false}
           zoomToBoundsOnClick
         >
-          {attractions.map((attraction) => (
-            <Marker
-              key={attraction.id}
-              position={attraction.position}
-              icon={getAttractionIcon(attraction.category)}
-              eventHandlers={{
-                click: () => {
-                  setSelectedAttraction(attraction.id);
-                  setFocusedPosition(attraction.position);
-                },
-              }}
-            >
-              <Popup>
-                <strong>{attraction.name}</strong>
-                <br />
-                Category: {attraction.category}
-              </Popup>
-            </Marker>
-          ))}
+         {attractions.map((attraction) => {
+  if (!attraction.position) return null;
+
+  return (
+    <Marker
+      key={attraction.id}
+      position={attraction.position}
+      icon={getAttractionIcon(attraction.category)}
+      eventHandlers={{
+        click: () => {
+          setSelectedAttraction(attraction.id);
+          setFocusedPosition(attraction.position);
+        },
+      }}
+    >
+      {/* Keep your existing Marker children here */}
+    </Marker>
+  );
+})}
         </MarkerClusterGroup>
       </MapContainer>
 
@@ -479,35 +676,61 @@ export default function TripMap({
         {attractionsLoading ? (
           <p>Loading attractions...</p>
         ) : attractions.length > 0 ? (
-          <div className="attractions-list">
-            {attractions.map((attraction, index) => (
-              <button
-                type="button"
-                key={attraction.id}
-                className={`attraction-item ${
-                  selectedAttraction === attraction.id
-                    ? "selected"
-                    : ""
-                }`}
-                onClick={() => {
-                  setSelectedAttraction(attraction.id);
-                  setFocusedPosition(attraction.position);
-                }}
-              >
-                <span className="attraction-number">
-                  {index + 1}
-                </span>
+          <div className="day-attractions-list">
+            {Array.from(
+              new Set(attractions.map((attraction) => attraction.day))
+            )
+              .sort((a, b) => a - b)
+              .map((day) => {
+                const dayAttractions = attractions.filter(
+                  (attraction) => attraction.day === day
+                );
 
-                <span className="attraction-info">
-                  <strong>{attraction.name}</strong>
-                  <small>{attraction.category}</small>
-                </span>
+                const dayLocation =
+                  dayAttractions[0]?.dayLocation || "Trip location";
 
-                <span className="attraction-arrow">
-                  →
-                </span>
-              </button>
-            ))}
+                return (
+                  <section
+  key={`day-${day}-${dayLocation}`}
+  className="day-attraction-group"
+>
+                    <h4>
+                      Day {day} — {dayLocation}
+                    </h4>
+
+                    <div className="attractions-list">
+                      {dayAttractions.map((attraction, index) => (
+                        <button
+                          type="button"
+                          key={attraction.id}
+                          className={`attraction-item ${
+                            selectedAttraction === attraction.id
+                              ? "selected"
+                              : ""
+                          }`}
+                          onClick={() => {
+                            setSelectedAttraction(attraction.id);
+                            setFocusedPosition(attraction.position);
+                          }}
+                        >
+                          <span className="attraction-number">
+                            {index + 1}
+                          </span>
+
+                          <span className="attraction-info">
+                            <strong>{attraction.name}</strong>
+                            <small>{attraction.category}</small>
+                          </span>
+
+                          <span className="attraction-arrow">
+                            →
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                );
+              })}
           </div>
         ) : (
           <p>No attractions available yet.</p>
@@ -571,22 +794,67 @@ export default function TripMap({
             <strong>Location coordinates</strong>
 
             <p>
-              {selectedPlace.position[0].toFixed(5)},{" "}
-              {selectedPlace.position[1].toFixed(5)}
+              {selectedPlace.position
+  ? `${selectedPlace.position[0].toFixed(5)}, ${selectedPlace.position[1].toFixed(5)}`
+  : "Coordinates unavailable."}
             </p>
           </div>
 
           {/* Add to itinerary */}
-          <button
-            type="button"
-            onClick={() => addToItinerary(selectedPlace.id)}
-            disabled={isAdded(selectedPlace.id)}
-            className="add-itinerary-button"
-          >
-            {isAdded(selectedPlace.id)
-              ? "✓ Added to itinerary"
-              : "+ Add to itinerary"}
-          </button>
+         {/* Add to itinerary */}
+<button
+  type="button"
+  onClick={() => addToItinerary(selectedPlace.id)}
+  disabled={isAdded(selectedPlace.id)}
+  className="add-itinerary-button"
+>
+  {isAdded(selectedPlace.id)
+    ? "✓ Added to itinerary"
+    : "+ Add to itinerary"}
+</button>
+
+{/* Day selector */}
+{showDaySelector && pendingAttraction?.id === selectedPlace.id && (
+  <div className="day-selector">
+    <h4>Add to which day?</h4>
+
+    <select
+      value={selectedDay}
+      onChange={(e) => setSelectedDay(Number(e.target.value))}
+    >
+      {Array.from({ length: tripDays }, (_, index) => (
+        <option key={index + 1} value={index + 1}>
+          Day {index + 1}
+        </option>
+      ))}
+    </select>
+
+    <button
+      type="button"
+      onClick={() => {
+        if (pendingAttraction) {
+          onAddAttraction(pendingAttraction, selectedDay);
+          setShowDaySelector(false);
+          setPendingAttraction(null);
+        }
+      }}
+      className="add-itinerary-button"
+    >
+      Confirm
+    </button>
+
+    <button
+      type="button"
+      className="cancel-add-button"
+      onClick={() => {
+        setShowDaySelector(false);
+        setPendingAttraction(null);
+      }}
+    >
+      Cancel
+    </button>
+  </div>
+)}
         </div>
       )}
 
@@ -596,7 +864,9 @@ export default function TripMap({
           <h3>My itinerary</h3>
 
           <span>
-            {selectedAttractions.length} places selected
+            {selectedAttractions.filter(
+  (place) => place.source !== "ai"
+).length} places selected
           </span>
         </div>
 
@@ -606,7 +876,9 @@ export default function TripMap({
             your itinerary.
           </p>
         ) : (
-          selectedAttractions.map((place, index) => (
+          selectedAttractions
+  .filter((place) => place.source !== "ai")
+  .map((place, index) => (
             <div className="itinerary-item" key={place.id}>
               <span className="itinerary-number">
                 {index + 1}
