@@ -102,7 +102,7 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
     .replace(/\uFEFF/g, "");
 
   const daySections = normalized.split(
-    /(?=^\s*(?:#{1,3}\s*)?(?:\*\*)?Day\s*\d+(?:\s*[–—-]\s*.*?)?(?:\*\*)?\s*$)/im
+    /(?=^\s*(?:#{1,3}\s*)?(?:\*\*|__)?Day\s*\d+\b)/im
   );
 
   const parsedDays: TripDay[] = [];
@@ -115,7 +115,7 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
 
   for (const section of daySections) {
     const heading = section.match(
-      /^\s*(?:#{1,3}\s*)?(?:\*\*)?Day\s*(\d+)(?:\s*[–—-]\s*(.*?))?(?:\*\*)?\s*$/im
+      /^\s*(?:#{1,3}\s*)?(?:\*\*|__)?Day\s*(\d+)\b(?:\s*[:–—-]\s*(.*?))?(?:\*\*|__)?\s*$/im
     );
 
     if (!heading) continue;
@@ -125,19 +125,19 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
 
     const activities: Activity[] = [];
 
-    const periodActivityCount: Record<string, number> = {
+    const counts: Record<string, number> = {
       morning: 0,
       afternoon: 0,
       evening: 0,
     };
 
-    const lines = section.split("\n");
     let currentPeriod = "";
 
+    const lines = section.split("\n");
+
     for (const line of lines) {
-      // Supports **Morning:**, **Morning**, *Morning:* and similar formats.
       const periodMatch = line.match(
-        /^\s*[*_]{1,2}(Morning|Afternoon|Evening):?[*_]{1,2}\s*$/i
+        /^\s*(?:[*_]{1,2})?(Morning|Afternoon|Evening)(?:\s+Activities)?\s*:?(?:[*_]{1,2})?\s*$/i
       );
 
       if (periodMatch) {
@@ -147,64 +147,67 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
 
       if (!currentPeriod) continue;
 
-      const bullet = line.match(/^\s*[-*]\s+(.+)$/)?.[1];
+      const cleanedLine = line
+        .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")
+        .replace(/\*\*/g, "")
+        .replace(/__/g, "")
+        .trim();
 
-      if (!bullet) continue;
+      if (!cleanedLine) continue;
 
-      const cleaned = bullet.replace(/\*\*/g, "").trim();
+      if (/^(morning|afternoon|evening)\b/i.test(cleanedLine)) {
+        continue;
+      }
 
-      if (!cleaned) continue;
+      const timeMatch = cleanedLine.match(
+        /^(?:\d{1,2}(?::\d{2})?\s*(?:AM|PM)?\s*[:–—-]\s*)?(.+)$|^(.+)$/
+      );
 
-      let name = cleaned;
-      let description = cleaned;
+      let description = (timeMatch?.[1] || timeMatch?.[2] || cleanedLine).trim();
 
-      // Supports Gemini format: Activities and attractions: Visit...
-      const labelMatch = cleaned.match(
+      if (!description || description.length < 3) continue;
+
+      let name = description;
+
+      const labelMatch = description.match(
         /^([^:]{2,60}):\s*(.+)$/
       );
 
       if (labelMatch) {
         description = labelMatch[2].trim();
-
-        name =
-          description.split(/[.!?]/)[0].trim() ||
-          labelMatch[1].trim();
+        name = description.split(/[.!?]/)[0].trim();
       } else {
-        // Supports older format: Attraction — description
-        const separatorMatch = cleaned.match(/\s+[–—-]\s+/);
+        const separator = description.match(/\s+[–—]\s+/);
 
-        if (separatorMatch && separatorMatch.index !== undefined) {
-          name = cleaned
-            .slice(0, separatorMatch.index)
+        if (separator?.index !== undefined) {
+          name = description.slice(0, separator.index).trim();
+          description = description
+            .slice(separator.index + separator[0].length)
             .trim();
-
-          description = cleaned
-            .slice(
-              separatorMatch.index + separatorMatch[0].length
-            )
-            .trim();
+        } else {
+          name = description.split(/[.!?]/)[0].trim();
         }
       }
 
-      const slotIndex = periodActivityCount[currentPeriod];
+      if (!name) continue;
+
       const availableSlots = timeSlots[currentPeriod];
+      const slotIndex = counts[currentPeriod];
 
       const time =
-        availableSlots[
-          Math.min(slotIndex, availableSlots.length - 1)
-        ];
+        availableSlots[Math.min(slotIndex, availableSlots.length - 1)];
 
-      periodActivityCount[currentPeriod]++;
+      counts[currentPeriod]++;
 
       let category = "Activity";
 
-      if (/food|meal|breakfast|lunch|dinner|restaurant|café/i.test(cleaned)) {
+      if (/food|meal|breakfast|lunch|dinner|restaurant|café|market/i.test(description)) {
         category = "Food";
-      } else if (/photo|viewpoint|sunrise|sunset|scenery/i.test(cleaned)) {
+      } else if (/photo|viewpoint|sunrise|sunset|scenery|palace|tower/i.test(description)) {
         category = "Sightseeing";
-      } else if (/nature|garden|park|forest|walk/i.test(cleaned)) {
+      } else if (/nature|garden|park|forest|walk|hike|lake/i.test(description)) {
         category = "Nature";
-      } else if (/museum|monastery|temple|culture|heritage/i.test(cleaned)) {
+      } else if (/museum|monastery|temple|culture|heritage/i.test(description)) {
         category = "Culture";
       }
 
@@ -231,6 +234,7 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
 
   return parsedDays;
 }
+
 
 
 
