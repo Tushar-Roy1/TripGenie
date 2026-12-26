@@ -136,14 +136,21 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
     const lines = section.split("\n");
 
     for (const line of lines) {
-      const periodMatch = line.match(
-        /^\s*(?:[*_]{1,2})?(Morning|Afternoon|Evening)(?:\s+Activities)?\s*:?(?:[*_]{1,2})?\s*$/i
-      );
+      // Normalize nested Markdown headings such as * **Morning:**
+const normalizedLine = line
+  .trim()
+  .replace(/^[-*+]\s*/, "")
+  .replace(/[*_`]/g, "")
+  .trim();
 
-      if (periodMatch) {
-        currentPeriod = periodMatch[1].toLowerCase();
-        continue;
-      }
+const periodMatch = normalizedLine.match(
+  /^(Morning|Afternoon|Evening)(?:\s+Activities)?\s*:?\s*$/i
+);
+
+if (periodMatch) {
+  currentPeriod = periodMatch[1].toLowerCase();
+  continue;
+}
 
       if (!currentPeriod) continue;
 
