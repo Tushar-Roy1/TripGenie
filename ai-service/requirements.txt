@@ -6,3 +6,4 @@ langchain
 langchain-groq
 python-dotenv
 pydantic
+langchain-google-genai

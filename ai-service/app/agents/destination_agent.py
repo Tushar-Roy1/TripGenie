@@ -1,15 +1,14 @@
 
-from langchain_groq import ChatGroq
+from langchain_google_genai import ChatGoogleGenerativeAI
 from dotenv import load_dotenv
 import os
 
 load_dotenv()
 
-# Initialize Groq LLM
-llm = ChatGroq(
-    model="openai/gpt-oss-20b",
-    temperature=0.3,
-    api_key=os.getenv("GROQ_API_KEY")
+# Initialize Gemini LLM
+llm = ChatGoogleGenerativeAI(
+    model="gemini-3.5-flash-lite",
+    google_api_key=os.getenv("GEMINI_API_KEY")
 )
 
 
@@ -34,5 +33,12 @@ def destination_agent(destination: str, interests: list[str]):
     """
 
     response = llm.invoke(prompt)
+
+    if isinstance(response.content, list):
+        return "\n".join(
+            block["text"]
+            for block in response.content
+            if isinstance(block, dict) and block.get("type") == "text"
+        )
 
     return response.content

@@ -1,15 +1,14 @@
 
 import os
 from dotenv import load_dotenv
-from langchain_groq import ChatGroq
+from langchain_google_genai import ChatGoogleGenerativeAI
 
 load_dotenv()
 
-llm = ChatGroq(
-    model="openai/gpt-oss-20b",
-    temperature=0.3,
-    max_tokens=4000,
-    api_key=os.getenv("GROQ_API_KEY")
+llm = ChatGoogleGenerativeAI(
+    model="gemini-3.5-flash-lite",
+    google_api_key=os.getenv("GEMINI_API_KEY"),
+    max_output_tokens=4000
 )
 
 
@@ -134,5 +133,12 @@ def itinerary_agent(
     """
 
     response = llm.invoke(prompt)
+    
+    if isinstance(response.content, list):
+        return "\n".join(
+        block["text"]
+        for block in response.content
+        if isinstance(block, dict) and block.get("type") == "text"
+    )
 
     return response.content
