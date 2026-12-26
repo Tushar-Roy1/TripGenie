@@ -35,4 +35,4 @@ class Recommendation(BaseModel):
 
 class RecommendationResult(BaseModel):
     recommendations: list[Recommendation]
-    note: str
+    note: str = "Recommendations generated based on your travel preferences."
