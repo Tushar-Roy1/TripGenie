@@ -94,6 +94,7 @@ export const mockItinerary: TripDay[] = [
 
 
 
+
 export function parseAIItinerary(itinerary: string): TripDay[] {
   const normalized = itinerary
     .replace(/[\u00A0\u202F\u2007]/g, " ")
@@ -134,8 +135,9 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
     let currentPeriod = "";
 
     for (const line of lines) {
+      // Supports **Morning:**, **Morning**, *Morning:* and similar formats.
       const periodMatch = line.match(
-        /^\s*[*_]{1,2}(Morning|Afternoon|Evening)[*_]{1,2}\s*$/i
+        /^\s*[*_]{1,2}(Morning|Afternoon|Evening):?[*_]{1,2}\s*$/i
       );
 
       if (periodMatch) {
@@ -145,29 +147,44 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
 
       if (!currentPeriod) continue;
 
-      const bullet = line.match(/^\s*-\s+(.+)$/)?.[1];
+      const bullet = line.match(/^\s*[-*]\s+(.+)$/)?.[1];
 
       if (!bullet) continue;
 
       const cleaned = bullet.replace(/\*\*/g, "").trim();
 
-      const separatorMatch = cleaned.match(/\s+[–—-]\s+/);
+      if (!cleaned) continue;
 
-      const separatorIndex = separatorMatch
-        ? separatorMatch.index!
-        : -1;
+      let name = cleaned;
+      let description = cleaned;
 
-      const name =
-        separatorIndex !== -1
-          ? cleaned.slice(0, separatorIndex).trim()
-          : cleaned;
+      // Supports Gemini format: Activities and attractions: Visit...
+      const labelMatch = cleaned.match(
+        /^([^:]{2,60}):\s*(.+)$/
+      );
 
-      const description =
-        separatorIndex !== -1
-          ? cleaned.slice(
-              separatorIndex + separatorMatch![0].length
-            ).trim()
-          : cleaned;
+      if (labelMatch) {
+        description = labelMatch[2].trim();
+
+        name =
+          description.split(/[.!?]/)[0].trim() ||
+          labelMatch[1].trim();
+      } else {
+        // Supports older format: Attraction — description
+        const separatorMatch = cleaned.match(/\s+[–—-]\s+/);
+
+        if (separatorMatch && separatorMatch.index !== undefined) {
+          name = cleaned
+            .slice(0, separatorMatch.index)
+            .trim();
+
+          description = cleaned
+            .slice(
+              separatorMatch.index + separatorMatch[0].length
+            )
+            .trim();
+        }
+      }
 
       const slotIndex = periodActivityCount[currentPeriod];
       const availableSlots = timeSlots[currentPeriod];
@@ -179,11 +196,23 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
 
       periodActivityCount[currentPeriod]++;
 
+      let category = "Activity";
+
+      if (/food|meal|breakfast|lunch|dinner|restaurant|café/i.test(cleaned)) {
+        category = "Food";
+      } else if (/photo|viewpoint|sunrise|sunset|scenery/i.test(cleaned)) {
+        category = "Sightseeing";
+      } else if (/nature|garden|park|forest|walk/i.test(cleaned)) {
+        category = "Nature";
+      } else if (/museum|monastery|temple|culture|heritage/i.test(cleaned)) {
+        category = "Culture";
+      }
+
       activities.push({
         id: crypto.randomUUID(),
         time,
         name,
-        category: "Activity",
+        category,
         description: description || name,
         duration: "Not specified",
         estimatedCost: null,
@@ -202,5 +231,6 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
 
   return parsedDays;
 }
+
 
 
