@@ -155,12 +155,33 @@ if (periodMatch) {
       if (!currentPeriod) continue;
 
       const cleanedLine = line
-        .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")
-        .replace(/\*\*/g, "")
-        .replace(/__/g, "")
-        .trim();
+  .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")
+  .replace(/\*\*/g, "")
+  .replace(/__/g, "")
+  .trim();
 
-      if (!cleanedLine) continue;
+if (!cleanedLine) continue;
+
+// Ignore empty or formatting-only activities
+if (
+  cleanedLine.length < 5 ||
+  /^[-_*#`~]+$/.test(cleanedLine)
+) {
+  continue;
+}
+
+// Ignore Markdown separators and PLACE placeholders
+if (
+  /^[-_*#`~]{2,}$/.test(cleanedLine) ||
+  /^PLACE\s*\d+$/i.test(cleanedLine)
+) {
+  continue;
+}
+
+if (/^(morning|afternoon|evening)\b/i.test(cleanedLine)) {
+  continue;
+}
+      
 
       if (/^(morning|afternoon|evening)\b/i.test(cleanedLine)) {
         continue;
@@ -174,29 +195,49 @@ if (periodMatch) {
 
       if (!description || description.length < 3) continue;
 
-      let name = description;
 
-      const labelMatch = description.match(
-        /^([^:]{2,60}):\s*(.+)$/
-      );
+let name = description;
 
-      if (labelMatch) {
-        description = labelMatch[2].trim();
-        name = description.split(/[.!?]/)[0].trim();
-      } else {
-        const separator = description.match(/\s+[–—]\s+/);
+const labelMatch = description.match(
+  /^([^:]{2,60}):\s*(.+)$/
+);
 
-        if (separator?.index !== undefined) {
-          name = description.slice(0, separator.index).trim();
-          description = description
-            .slice(separator.index + separator[0].length)
-            .trim();
-        } else {
-          name = description.split(/[.!?]/)[0].trim();
-        }
-      }
+if (labelMatch) {
+  description = labelMatch[2].trim();
+}
 
-      if (!name) continue;
+const firstSentence = description
+  .split(/[.!?]/)[0]
+  .trim();
+
+const placeMatch = description.match(
+  /\b(?:in|at|along|around|through|near|toward|towards|up|to)\s+(?:the\s+)?(?:historic\s+)?([A-Z][A-Za-zÀ-ÿ'’&-]*(?:\s+[A-Z][A-Za-zÀ-ÿ'’&-]*){0,5}(?:\s+(?:National Park|Market|Stream|Tower|Palace|Village|Temple|Museum|Beach|Island|Mountain|Park|Street|Square|Hill|Lake|Garden|Station)))/ 
+);
+
+if (placeMatch) {
+  name = placeMatch[1].trim();
+} else {
+  const sentence = firstSentence.replace(
+    /^(?:Start your journey with|Start your day with|Kick off your day with|Begin your day with|Head toward|Head to|Visit|Explore|Enjoy|Take a walk along|Walk along|Wander through|Stroll through|Grab|Try|Sample|Have|Enjoy an affordable|Stop by)\s+/i,
+    ""
+  );
+
+  name = sentence
+    .split(/\s+(?:to|for|while|and)\s+/i)[0]
+    .trim();
+
+  if (name.length > 55) {
+    name = name.split(/\s+/).slice(0, 6).join(" ");
+  }
+
+  name = name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+if (!name || name.length < 3) {
+  name = "Travel Activity";
+}
+
+
 
       const availableSlots = timeSlots[currentPeriod];
       const slotIndex = counts[currentPeriod];
