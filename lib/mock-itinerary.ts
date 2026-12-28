@@ -96,6 +96,7 @@ export const mockItinerary: TripDay[] = [
   },
 ];
 
+
 export function parseAIItinerary(itinerary: string): TripDay[] {
   const normalized = itinerary
     .replace(/[\u00A0\u202F\u2007]/g, " ")
@@ -136,29 +137,23 @@ export function parseAIItinerary(itinerary: string): TripDay[] {
 
     const lines = section.split("\n");
 
-    for (const line of lines) {
-      const trimmedLine = line.trim();
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
+      const trimmedLine = rawLine.trim();
 
-      // Ignore empty lines and Markdown separators.
-      if (
-        !trimmedLine ||
-        /^[-_*#`~]{2,}$/.test(trimmedLine)
-      ) {
-        continue;
+      if (!trimmedLine) continue;
+
+      // Stop at itinerary summary.
+      const summaryHeading = trimmedLine
+        .replace(/[*_`]/g, "")
+        .replace(/^#+\s*/, "")
+        .trim();
+
+      if (/^(?:itinerary\s+)?summary\b/i.test(summaryHeading)) {
+        break;
       }
 
-      // Stop parsing activities when the summary begins.
-    // Stop parsing when any Itinerary Summary heading appears.
-const summaryHeading = trimmedLine
-  .replace(/[*_`]/g, "")
-  .replace(/^#+\s*/, "")
-  .trim();
-
-if (/^(?:itinerary\s+)?summary\b/i.test(summaryHeading)) {
-  break;
-}
-
-      // Normalize headings such as **Morning:** or * **Morning:**
+      // Detect Morning, Afternoon and Evening headings.
       const normalizedLine = trimmedLine
         .replace(/^[-*+]\s*/, "")
         .replace(/[*_`#]/g, "")
@@ -175,81 +170,129 @@ if (/^(?:itinerary\s+)?summary\b/i.test(summaryHeading)) {
 
       if (!currentPeriod) continue;
 
-      // Remove bullets, numbering and Markdown formatting.
-      const cleanedLine = trimmedLine
-        .replace(/^\s*(?:[-*+•]|\d+[.)])\s+/, "")
-        .replace(/\*\*/g, "")
-        .replace(/__/g, "")
-        .replace(/[*_`]/g, "")
-        .trim();
+      // Only process top-level activity bullets.
+      const isNestedBullet = /^\s{2,}[-*+•]\s+/.test(rawLine);
 
-      if (cleanedLine.length < 5) continue;
+      if (isNestedBullet) continue;
 
-      // Ignore formatting artifacts and placeholder names.
-      if (
-        /^[-_*#`~]+$/.test(cleanedLine) ||
-        /^PLACE\s*\d+$/i.test(cleanedLine)
-      ) {
-        continue;
-      }
+      const isActivityLine =
+        /^\s*[-*+•]\s+/.test(rawLine) ||
+        /^\s*\d+[.)]\s+/.test(rawLine);
 
-      if (/^(morning|afternoon|evening)\b/i.test(cleanedLine)) {
-        continue;
-      }
+      if (!isActivityLine) continue;
 
-      // Remove optional time prefix.
-      const timeMatch = cleanedLine.match(
-        /^(?:\d{1,2}(?::\d{2})?\s*(?:AM|PM)?\s*[:–—-]\s*)?(.+)$/
+      // Extract bold title, supporting both:
+      // **Place Name:** Description
+      // **Place Name:** 
+      const boldTitleMatch = trimmedLine.match(
+        /^(?:[-*+•]|\d+[.)])\s+\*\*(.+?)[:：]\*\*\s*(.*)$/
       );
 
-      let description = (timeMatch?.[1] || cleanedLine).trim();
-
-      if (description.length < 3) continue;
-
-      // Remove labels such as "Nearby attractions:".
-      const labelMatch = description.match(
-        /^([^:]{2,60}):\s*(.+)$/
-      );
-
-      if (labelMatch) {
-        description = labelMatch[2].trim();
-      }
-
-      if (description.length < 3) continue;
-
-      // Extract a recognizable place name when possible.
       let name = "";
+      let description = "";
 
-      const placeMatch = description.match(
-        /\b(?:in|at|along|around|through|near|toward|towards|up|to)\s+(?:the\s+)?(?:historic\s+)?([A-Z][A-Za-zÀ-ÿ'’&-]*(?:\s+[A-Z][A-Za-zÀ-ÿ'’&-]*){0,5}(?:\s+(?:National Park|Market|Stream|Tower|Palace|Village|Temple|Museum|Beach|Island|Mountain|Park|Street|Square|Hill|Lake|Garden|Station)))/i
-      );
-
-      if (placeMatch) {
-        name = placeMatch[1].trim();
+      if (boldTitleMatch) {
+        name = boldTitleMatch[1].trim();
+        description = boldTitleMatch[2].trim();
       } else {
-        const firstSentence = description
+        // Fallback for bullets without bold titles.
+        description = trimmedLine
+          .replace(/^(?:[-*+•]|\d+[.)])\s+/, "")
+          .replace(/\*\*/g, "")
+          .replace(/__/g, "")
+          .replace(/[*_`]/g, "")
+          .trim();
+
+        const labelMatch = description.match(
+          /^([^:]{2,60}):\s*(.*)$/
+        );
+
+        if (labelMatch) {
+          name = labelMatch[1].trim();
+          description = labelMatch[2].trim();
+        }
+      }
+
+      if (!name) {
+        name = description
           .split(/[.!?]/)[0]
           .trim();
 
-        const sentence = firstSentence.replace(
-          /^(?:Start your journey with|Start your day with|Kick off your day with|Begin your day with|Head toward|Head to|Visit|Explore|Enjoy|Take a walk along|Walk along|Wander through|Stroll through|Grab|Try|Sample|Have|Stop by)\s+/i,
-          ""
-        );
-
-        name = sentence
+        name = name
+          .replace(
+            /^(?:Visit|Explore|Enjoy|Walk along|Take a walk along|Discover|Experience|Relax at|Dine at|Taste)\s+/i,
+            ""
+          )
           .split(/\s+(?:to|for|while|and)\s+/i)[0]
           .trim();
 
         if (name.length > 55) {
           name = name.split(/\s+/).slice(0, 6).join(" ");
         }
-
-        name = name.charAt(0).toUpperCase() + name.slice(1);
       }
 
-      if (!name || name.length < 3) {
-        name = "Travel Activity";
+      // Collect nested description bullets belonging to this activity.
+      let j = i + 1;
+
+      while (j < lines.length) {
+        const nextRawLine = lines[j];
+        const nextTrimmedLine = nextRawLine.trim();
+
+        if (!nextTrimmedLine) {
+          j++;
+          continue;
+        }
+
+        // Stop at another period heading.
+        const nextNormalized = nextTrimmedLine
+          .replace(/^[-*+]\s*/, "")
+          .replace(/[*_`#]/g, "")
+          .trim();
+
+        if (
+          /^(Morning|Afternoon|Evening)(?:\s+Activities)?\s*:?\s*$/i.test(
+            nextNormalized
+          )
+        ) {
+          break;
+        }
+
+        // Stop at another top-level activity.
+        const nextIsNested =
+          /^\s{2,}[-*+•]\s+/.test(nextRawLine);
+
+        const nextIsTopLevel =
+          /^\s*[-*+•]\s+/.test(nextRawLine) ||
+          /^\s*\d+[.)]\s+/.test(nextRawLine);
+
+        if (nextIsTopLevel && !nextIsNested) {
+          break;
+        }
+
+        if (nextIsNested) {
+          const nestedDescription = nextTrimmedLine
+            .replace(/^[-*+•]\s+/, "")
+            .replace(/\*\*/g, "")
+            .replace(/__/g, "")
+            .replace(/[*_`]/g, "")
+            .trim();
+
+          if (nestedDescription) {
+            description = description
+              ? `${description} ${nestedDescription}`
+              : nestedDescription;
+          }
+        }
+
+        j++;
       }
+
+      if (!description) {
+        description = name;
+      }
+
+      // Advance past nested bullets already collected.
+      i = j - 1;
 
       // Assign time slots.
       const availableSlots = timeSlots[currentPeriod];
@@ -262,33 +305,35 @@ if (/^(?:itinerary\s+)?summary\b/i.test(summaryHeading)) {
 
       counts[currentPeriod]++;
 
-      // Infer activity category.
+      // Infer category using both title and description.
+      const categoryText = `${name} ${description}`;
+
       let category = "Activity";
 
       if (
-        /food|meal|breakfast|lunch|dinner|restaurant|café|cafe|market/i.test(
-          description
+        /food|meal|breakfast|lunch|dinner|restaurant|café|cafe|market|seafood/i.test(
+          categoryText
         )
       ) {
         category = "Food";
       } else if (
-        /photo|viewpoint|sunrise|sunset|scenery|palace|tower|sightseeing/i.test(
-          description
-        )
-      ) {
-        category = "Sightseeing";
-      } else if (
-        /nature|garden|park|forest|walk|hike|lake|waterfall/i.test(
-          description
+        /nature|garden|park|forest|walk|hike|lake|waterfall|beach|coastline/i.test(
+          categoryText
         )
       ) {
         category = "Nature";
       } else if (
-        /museum|monastery|temple|culture|heritage|historic|architecture/i.test(
-          description
+        /museum|science centre|science center|aquarium|monastery|temple|culture|heritage|historic|architecture/i.test(
+          categoryText
         )
       ) {
         category = "Culture";
+      } else if (
+        /photo|viewpoint|sunrise|sunset|scenery|palace|tower|sightseeing/i.test(
+          categoryText
+        )
+      ) {
+        category = "Sightseeing";
       }
 
       activities.push({
@@ -312,5 +357,16 @@ if (/^(?:itinerary\s+)?summary\b/i.test(summaryHeading)) {
     }
   }
 
+  console.log(
+    "TOTAL AI ACTIVITIES:",
+    parsedDays.reduce(
+      (total, day) => total + day.activities.length,
+      0
+    )
+  );
+
+  console.log("PARSED AI ITINERARY:", parsedDays);
+
   return parsedDays;
 }
+

@@ -34,12 +34,16 @@ export default function ItineraryResults({
   const [days, setDays] = useState<TripDay[]>([]);
   const [activeDay, setActiveDay] = useState(1);
 
-  useEffect(() => {
-    const parsedDays = parseAIItinerary(itinerary);
+useEffect(() => {
+  console.log("ITINERARY STATE UPDATED:", itinerary);
 
-    setDays(parsedDays);
-    setActiveDay(parsedDays[0]?.day ?? 1);
-  }, [itinerary]);
+  const parsedDays = parseAIItinerary(itinerary);
+
+  console.log("NEW PARSED DAYS:", parsedDays);
+
+  setDays(parsedDays);
+  setActiveDay(parsedDays[0]?.day ?? 1);
+}, [itinerary]);
 
   const day = days.find((item) => item.day === activeDay);
 

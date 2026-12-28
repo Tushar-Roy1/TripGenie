@@ -1,8 +1,11 @@
 
 import os
+import re
+
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 from langchain_core.output_parsers import PydanticOutputParser
+from langchain_core.exceptions import OutputParserException
 
 from app.schemas.recommendation import RecommendationResult
 
@@ -11,7 +14,8 @@ load_dotenv()
 llm = ChatGroq(
     model="openai/gpt-oss-20b",
     temperature=0.1,
-    max_tokens=2500,
+    max_tokens=4000,
+    reasoning_effort="low",
     api_key=os.getenv("GROQ_API_KEY")
 )
 
@@ -36,104 +40,93 @@ def recommendation_agent(
     format_instructions = parser.get_format_instructions()
 
     prompt = f"""
-    You are the Recommendation Agent of TripGenie,
-    a multi-agent AI travel planning application.
+    You are the Recommendation Agent of TripGenie.
 
-    Your responsibility is to suggest relevant experiences
-    that improve the user's existing travel itinerary.
+    Analyze the existing itinerary and recommend 5-7
+    relevant additional experiences if validation is valid.
 
-    PREVIOUS AGENT RESULTS:
-
-    Destination Agent Research:
+    DESTINATION RESEARCH:
     {destination_context}
 
-    Budget Agent Analysis:
+    BUDGET ANALYSIS:
     {budget_context}
 
-    Itinerary Agent Plan:
+    EXISTING ITINERARY:
     {itinerary_context}
 
-    Itinerary Validation Result:
+    VALIDATION:
     {itinerary_validation_context}
 
     USER DETAILS:
-
     Destination: {destination}
     Interests: {", ".join(interests)}
-    Total group budget: {budget} {currency}
+    Group budget: {budget} {currency}
     Travelers: {travelers}
-    Travel pace: {pace}
+    Pace: {pace}
 
-    YOUR MAIN TASKS:
+    RULES:
 
-    1. Analyze the existing itinerary.
-    2. Check itinerary validation.
-    3. If valid, recommend 5-7 relevant experiences.
-    4. Prioritize places geographically close to planned destinations.
-    5. Suggest local food and cultural experiences.
-    6. Match recommendations to user interests.
-    7. Suggest alternatives to existing activities.
-    8. Explain why each recommendation is suitable.
+    - If validation is invalid, return an empty list.
+    - Recommend specific, relevant places.
+    - Do not invent business names or prices.
+    - Use null for unknown costs and days.
+    - Costs must be estimates, never verified live prices.
+    - Do not calculate remaining budget.
+    - Do not repeat activities already in the itinerary.
+    - Categories must be Nature, Food, Adventure,
+      Culture or Entertainment.
+    - Return valid JSON only.
+    - Do not use Markdown code fences.
+    - Do not include explanations outside the JSON.
 
-    ITINERARY VALIDATION RULES:
-
-    - If validation is invalid, return an empty recommendations list.
-    - Explain that the itinerary is incomplete in the note.
-    - Mention missing days when available.
-    - Do not pretend the itinerary is complete.
-    - If validation is valid, continue normally.
-
-    STRICT BUDGET RULES:
-
-    - Do not modify or recalculate existing expenses.
-    - Do not calculate the remaining budget.
-    - Do not claim recommendations fit within the budget.
-    - Never subtract recommendation costs from the remaining budget.
-    - Distinguish additional experiences from activities already included.
-    - Never claim an activity is free unless established.
-    - Do not invent prices.
-    - If a reliable price is unavailable, use null for
-      estimated_cost_per_person.
-    - Mark uncertain prices as unverified.
-    - Any supplied cost must be a clearly qualified estimate,
-      not a verified live price.
-    - estimated_cost_per_person must be a numeric amount
-      in the user's selected currency, or null.
-
-    LOCATION AND RELIABILITY RULES:
-
-    - Prioritize recommendations near planned destinations.
-    - Do not invent exact addresses or opening hours.
-    - Do not claim current availability or booking status.
-    - Avoid unrealistic travel between distant locations.
-    - Clearly identify uncertain information.
-
-    OUTPUT RULES:
-
-    Return 5-7 recommendations if validation is valid.
-    Each recommendation must contain:
-    - name
-    - category
-    - reason
-    - suggested_day
-    - estimated_cost_per_person
-    - price_status
-
-    Categories should be one of:
-    Nature, Food, Adventure, Culture, Entertainment.
-
-    Use null for suggested_day or estimated cost when unknown.
-
-    The note should contain budget considerations and practical
-    suggestions. Do not calculate remaining budget.
-
-    Return only data matching this schema:
+    Required output format:
 
     {format_instructions}
     """
 
     response = llm.invoke(prompt)
 
-    parsed_result = parser.parse(response.content)
+    # Debug Groq response
+    print("\n========== GROQ RESPONSE DEBUG ==========")
+    print("Content:", repr(response.content))
+    print("Response metadata:", response.response_metadata)
+    print("Usage metadata:", response.usage_metadata)
+    print("========== END GROQ DEBUG ==========\n")
+
+    content = response.content
+
+    if isinstance(content, list):
+        content = "\n".join(
+            block["text"]
+            for block in content
+            if isinstance(block, dict) and block.get("type") == "text"
+        )
+
+    if not content or not content.strip():
+        raise ValueError(
+            "Recommendation Agent returned an empty response. "
+            f"Metadata: {response.response_metadata}"
+        )
+
+    content = content.strip()
+
+    content = re.sub(
+        r"^```(?:json)?\s*",
+        "",
+        content,
+        flags=re.IGNORECASE
+    )
+    content = re.sub(r"\s*```$", "", content)
+
+    try:
+        parsed_result = parser.parse(content)
+
+    except OutputParserException as error:
+        print("Recommendation Agent raw response:")
+        print(repr(content))
+
+        raise ValueError(
+            "Recommendation Agent returned invalid JSON."
+        ) from error
 
     return parsed_result.model_dump()

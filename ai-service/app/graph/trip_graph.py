@@ -97,6 +97,8 @@ def run_budget_agent(state: TripState):
 
 
 # Agent 3: Itinerary
+
+# Agent 3: Itinerary
 def run_itinerary_agent(state: TripState):
     start = time.time()
     print("\n[START] Itinerary Agent")
@@ -114,6 +116,11 @@ def run_itinerary_agent(state: TripState):
             budget_context=state["budget_result"],
             budget_calculation=state["budget_calculation"]
         )
+
+        # Debug: inspect the original Gemini output
+        print("\n========== RAW GEMINI ITINERARY ==========")
+        print(result)
+        print("========== END RAW GEMINI ITINERARY ==========\n")
 
         validation = validate_itinerary(
             itinerary=result,

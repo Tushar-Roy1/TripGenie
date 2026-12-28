@@ -106,8 +106,7 @@ export default function DayWiseItinerary({
     (_, index) => index
   );
 
-  const assignedIds = dayAssignments[activeDay] || [];
-
+ const assignedIds = dayAssignments[activeDay] || [];
 
 const assignedAttractions = assignedIds
   .map((id) =>
@@ -122,6 +121,21 @@ const assignedAttractions = assignedIds
       convertTimeToMinutes(activityTimes[b.id] || "")
     );
   });
+
+// Debugging logs
+console.log(
+  "TOTAL SELECTED ATTRACTIONS:",
+  selectedAttractions.length
+);
+
+console.log("DAY ASSIGNMENTS:", dayAssignments);
+
+console.log("ASSIGNED IDS FOR DAY:", assignedIds);
+
+console.log(
+  "ASSIGNED ATTRACTIONS:",
+  assignedAttractions
+);
 const hasScheduleConflict = (
   candidatePlaceId: string,
   candidateStartTime: string,
