@@ -91,9 +91,10 @@ export default function Home() {
   const [destination, setDestination] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [departureCity, setDepartureCity] = useState("");
   const [travelers, setTravelers] = useState("1");
   const [budget, setBudget] = useState("500");
-  const [currency, setCurrency] = useState("USD");
+  const [currency, setCurrency] = useState("INR");
   const [pace, setPace] = useState("Balanced");
 
   const [selectedInterests, setSelectedInterests] =
@@ -140,6 +141,7 @@ useEffect(() => {
     if (!savedTrip) return;
     setEditingTripId(savedTrip.id);
     setDestination(savedTrip.destination || "");
+    setDepartureCity(savedTrip.departureCity || "");
     setStartDate(savedTrip.startDate || "");
     setEndDate(savedTrip.endDate || "");
     setTravelers(savedTrip.travelers || "1");
@@ -386,6 +388,9 @@ async function handleSubmit(
       },
       body: JSON.stringify({
         destination,
+        departureCity,
+        startDate,
+        endDate,
         duration,
         travelers: Number(travelers),
         budget: Number(budget),
@@ -448,7 +453,9 @@ parsedDays.forEach((day) => {
     times[activity.id] = formatAIActivityTime(activity.time);
   });
 });
-
+console.log("FULL TRIPGENIE API RESPONSE:", data);
+console.log("BUDGET CALCULATION:", data.budget_calculation);
+console.log("FINAL BUDGET SUMMARY:", data.final_budget_summary);
 setSelectedAttractions(aiAttractions);
 setDayAssignments(assignments);
 setActivityTimes(times);
@@ -479,6 +486,7 @@ function handleSaveTrip() {
     savedAt: new Date().toISOString(),
 
     destination,
+    departureCity,
     startDate,
     endDate,
     travelers,
@@ -709,6 +717,26 @@ const updatedTrips = editingTripId
             </div>
           </div>
 
+{/* Departure City */}
+<div className="field-group">
+  <label htmlFor="departureCity">
+    Where are you travelling from?
+  </label>
+
+  <div className="input-with-icon">
+    <MapPin size={18} />
+
+    <input
+      id="departureCity"
+      value={departureCity}
+      onChange={(e) => setDepartureCity(e.target.value)}
+      placeholder="e.g. Kolkata, India"
+      required
+    />
+  </div>
+</div>
+
+
           {/* Dates */}
           <div className="form-grid">
             <div className="field-group">
@@ -796,7 +824,6 @@ const updatedTrips = editingTripId
               <label htmlFor="budget">
                 Total trip budget
               </label>
-
               <div className="budget-input">
                 <select
                   aria-label="Currency"
@@ -805,8 +832,8 @@ const updatedTrips = editingTripId
                     setCurrency(e.target.value)
                   }
                 >
-                  <option value="USD">USD $</option>
                   <option value="INR">INR ₹</option>
+                  <option value="USD">USD $</option>
                   <option value="EUR">EUR €</option>
                   <option value="GBP">GBP £</option>
                   <option value="JPY">JPY ¥</option>
@@ -898,9 +925,11 @@ const updatedTrips = editingTripId
     {aiTripResult?.itinerary && (
       <ItineraryResults
         destination={destination}
-        currency={currency}
-        budget={Number(budget)}
-        itinerary={aiTripResult.itinerary}
+    currency="INR"
+    budget={Number(budget)}
+    itinerary={aiTripResult.itinerary}
+    budgetCalculation={aiTripResult.budget_calculation}
+    finalBudgetSummary={aiTripResult.final_budget_summary}
       />
     )}
 

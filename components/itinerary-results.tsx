@@ -18,11 +18,49 @@ import {
   type TripDay,
 } from "@/lib/mock-itinerary";
 
+type BudgetCalculation = {
+  total_budget: number;
+  expenses: {
+    accommodation: number;
+    food: number;
+    transport: number;
+    activities: number;
+    miscellaneous: number;
+  };
+  total_expense: number;
+  remaining_budget: number;
+  within_budget: boolean;
+  budget_status: string;
+  budget_optimization: {
+    optimized: boolean;
+    original_total: number;
+    optimized_total: number;
+    savings: number;
+    remaining_budget?: number;
+    optimized_expenses?: Record<string, number>;
+    message: string;
+  };
+};
+
+type FinalBudgetSummary = {
+  total_budget: number;
+  existing_expenses: number;
+  original_remaining_budget: number;
+  known_optional_recommendation_cost: number;
+  projected_total_expenses: number | null;
+  projected_remaining_budget: number | null;
+  unknown_recommendation_costs: number;
+  budget_status: string;
+  prices_are_verified: boolean;
+};
+
 type ItineraryResultsProps = {
   destination: string;
   currency: string;
   budget: number;
   itinerary: string;
+  budgetCalculation: BudgetCalculation;
+  finalBudgetSummary: FinalBudgetSummary;
 };
 
 export default function ItineraryResults({
@@ -30,6 +68,8 @@ export default function ItineraryResults({
   currency,
   budget,
   itinerary,
+  budgetCalculation,
+  finalBudgetSummary,
 }: ItineraryResultsProps) {
   const [days, setDays] = useState<TripDay[]>([]);
   const [activeDay, setActiveDay] = useState(1);
@@ -48,6 +88,33 @@ useEffect(() => {
   const day = days.find((item) => item.day === activeDay);
 
   const allActivities = days.flatMap((item) => item.activities);
+
+  // Budget breakdown from backend
+const optimization = budgetCalculation.budget_optimization;
+
+const displayExpenses =
+  optimization?.optimized && optimization.optimized_expenses
+    ? optimization.optimized_expenses
+    : budgetCalculation.expenses;
+
+const totalTripCost = optimization?.optimized
+  ? optimization.optimized_total
+  : budgetCalculation.total_expense;
+
+const remainingBudget =
+  budgetCalculation.total_budget - totalTripCost;
+
+const budgetPercentage = Math.min(
+  (totalTripCost / budgetCalculation.total_budget) * 100,
+  100
+);
+
+const formatINR = (amount: number) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  }).format(amount);
 
   const pricedActivities = allActivities.filter(
     (activity) => activity.estimatedCost !== null
@@ -120,6 +187,66 @@ useEffect(() => {
 
         <span className="draft-badge">AI-generated itinerary</span>
       </header>
+      {/* Trip Budget Breakdown */}
+<section className="trip-budget-card">
+  <div className="budget-card-header">
+    <div>
+      <p className="itinerary-eyebrow">TRIP BUDGET</p>
+      <h3>Your expense breakdown</h3>
+    </div>
+
+    <span className={
+      remainingBudget >= 0
+        ? "budget-status success"
+        : "budget-status warning"
+    }>
+      {remainingBudget >= 0 ? "Within budget" : "Over budget"}
+    </span>
+  </div>
+
+  <div className="budget-total">
+    <h2>{formatINR(totalTripCost)}</h2>
+    <p>Estimated total trip cost</p>
+  </div>
+
+  <div className="budget-progress">
+    <div
+      className="budget-progress-fill"
+      style={{
+        width: `${budgetPercentage}%`,
+      }}
+    />
+  </div>
+
+  <div className="budget-amounts">
+    <span>Budget: {formatINR(budgetCalculation.total_budget)}</span>
+    <span>
+      {remainingBudget >= 0 ? "Remaining: " : "Over by: "}
+      {formatINR(Math.abs(remainingBudget))}
+    </span>
+  </div>
+
+  <div className="budget-expenses">
+    {Object.entries(displayExpenses).map(([category, amount]) => (
+      <div className="budget-expense-row" key={category}>
+        <span>
+          {category.charAt(0).toUpperCase() + category.slice(1)}
+        </span>
+        <strong>{formatINR(amount)}</strong>
+      </div>
+    ))}
+  </div>
+
+  {optimization?.optimized && (
+    <p className="budget-savings">
+      You save {formatINR(optimization.savings)} through budget optimization.
+    </p>
+  )}
+
+  <p className="budget-disclaimer">
+    These are estimated costs. Actual prices may vary.
+  </p>
+</section>
 
       <div className="itinerary-summary">
         <div>

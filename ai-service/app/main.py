@@ -15,6 +15,9 @@ app = FastAPI(
 # Request model
 class TripRequest(BaseModel):
     destination: str = Field(min_length=2)
+    departureCity: str = Field(min_length=2)
+    startDate: str
+    endDate: str
     duration: int = Field(gt=0, le=14)
     travelers: int = Field(gt=0)
     budget: float = Field(gt=0)

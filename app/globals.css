@@ -856,6 +856,8 @@ input::placeholder {
     flex-direction: column;
   }
 
+/* Trip Budget Breakdown */
+
   .activity-card {
     grid-template-columns: 1fr;
     gap: 4px;
@@ -1537,7 +1539,6 @@ input::placeholder {
   font-weight: 800;
   letter-spacing: 1.3px;
 }
-
 .day-itinerary-header h2 {
   margin: 10px 0;
   font-size: 27px;
@@ -3923,5 +3924,141 @@ input::placeholder {
     width: 100%;
     margin-left: 0;
     padding: 20px 16px;
+  }
+}
+.trip-budget-card {
+  margin: 24px 0;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 6px 20px #303b6308;
+}
+
+.budget-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.budget-card-header h3 {
+  margin: 6px 0 0;
+  font-size: 19px;
+  letter-spacing: -0.4px;
+}
+
+.budget-status {
+  padding: 7px 11px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.budget-status.success {
+  color: #15803d;
+  background: #dcfce7;
+}
+
+.budget-status.warning {
+  color: #b45309;
+  background: #fef3c7;
+}
+
+.budget-total {
+  margin-top: 22px;
+}
+
+.budget-total h2 {
+  margin: 0;
+  font-size: 30px;
+  letter-spacing: -1px;
+}
+
+.budget-total p {
+  margin: 5px 0 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.budget-progress {
+  width: 100%;
+  height: 9px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #edf0f6;
+}
+
+.budget-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #16a34a;
+  transition: width 0.3s ease;
+}
+
+.budget-amounts {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.budget-expenses {
+  display: grid;
+  gap: 0;
+  margin-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.budget-expense-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.budget-expense-row span {
+  color: #515b73;
+  text-transform: capitalize;
+}
+
+.budget-expense-row strong {
+  color: #202a42;
+  font-weight: 700;
+}
+
+.budget-savings {
+  margin: 16px 0 0;
+  padding: 11px;
+  border-radius: 9px;
+  background: #ecfdf5;
+  color: #15803d;
+  font-size: 12px;
+  font-weight: 600;
+}
+.budget-disclaimer {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@media (max-width: 600px) {
+  .trip-budget-card {
+    padding: 16px;
+  }
+
+  .budget-total h2 {
+    font-size: 26px;
+  }
+
+  .budget-card-header h3 {
+    font-size: 17px;
   }
 }
