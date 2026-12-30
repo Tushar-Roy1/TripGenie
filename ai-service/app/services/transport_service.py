@@ -14,10 +14,11 @@ def get_city_coordinates(city: str) -> dict | None:
     url = "https://nominatim.openstreetmap.org/search"
 
     params = {
-        "q": city,
-        "format": "json",
-        "limit": 1
-    }
+    "q": city,
+    "format": "json",
+    "limit": 1,
+    "addressdetails": 1
+}
 
     headers = {
         "User-Agent": "TripGenie/1.0 (travel-planning-app)"
@@ -38,10 +39,13 @@ def get_city_coordinates(city: str) -> dict | None:
             return None
 
         return {
-            "latitude": float(data[0]["lat"]),
-            "longitude": float(data[0]["lon"]),
-            "display_name": data[0]["display_name"]
-        }
+    "latitude": float(data[0]["lat"]),
+    "longitude": float(data[0]["lon"]),
+    "display_name": data[0]["display_name"],
+    "country_code": data[0].get(
+        "address", {}
+    ).get("country_code", "").upper()
+}
 
     except requests.RequestException as error:
         print(f"Geocoding error: {error}")
@@ -216,48 +220,101 @@ def get_road_distance(
         return None
     
 
+
 def estimate_transport_cost(
     straight_distance_km: float,
-    road_distance_km: float,
-    travelers: int
+    road_distance_km: float | None,
+    travelers: int,
+    is_domestic: bool
 ) -> dict:
 
-    if (
-        straight_distance_km <= 0
-        or road_distance_km <= 0
-        or travelers <= 0
-    ):
+    if straight_distance_km <= 0 or travelers <= 0:
         raise ValueError("Invalid distance or traveler count.")
 
-    # Illustrative estimated fares per person per kilometre
-    train_per_km = 1.5
-    bus_per_km = 2.5
-    flight_per_km = 5.0
+    # All rates are illustrative INR estimates per person per km.
+    # Round-trip calculations are used.
 
-    # Approximate rail distance using a configurable multiplier
-    estimated_rail_distance = straight_distance_km * 1.2
+    trip_distance = straight_distance_km * 2
+
+    options = {}
+
+    if is_domestic:
+
+        if road_distance_km is None or road_distance_km <= 0:
+            raise ValueError(
+                "Road distance is required for domestic estimates."
+            )
+
+        rail_distance = straight_distance_km * 1.2
+        round_trip_rail_distance = rail_distance * 2
+
+        # Train estimate: ₹1.5–₹2.5 per km
+        train_min = round_trip_rail_distance * 1.5 * travelers
+        train_max = round_trip_rail_distance * 2.5 * travelers
+
+        # Bus estimate: ₹2–₹3.5 per road km
+        bus_min = road_distance_km * 2 * 2 * travelers
+        bus_max = road_distance_km * 3.5 * 2 * travelers
+
+        # Domestic flight estimate: ₹4–₹7 per km
+        flight_min = trip_distance * 4 * travelers
+        flight_max = trip_distance * 7 * travelers
+
+        options = {
+            "train": {
+                "minimum": round(train_min, 2),
+                "maximum": round(train_max, 2),
+                "estimated_total": round(
+                    (train_min + train_max) / 2, 2
+                )
+            },
+            "bus": {
+                "minimum": round(bus_min, 2),
+                "maximum": round(bus_max, 2),
+                "estimated_total": round(
+                    (bus_min + bus_max) / 2, 2
+                )
+            },
+            "flight": {
+                "minimum": round(flight_min, 2),
+                "maximum": round(flight_max, 2),
+                "estimated_total": round(
+                    (flight_min + flight_max) / 2, 2
+                )
+            }
+        }
+
+    else:
+
+        # International flight estimate: ₹6–₹12 per km
+        flight_min = trip_distance * 6 * travelers
+        flight_max = trip_distance * 12 * travelers
+
+        options = {
+            "train": None,
+            "bus": None,
+            "flight": {
+                "minimum": round(flight_min, 2),
+                "maximum": round(flight_max, 2),
+                "estimated_total": round(
+                    (flight_min + flight_max) / 2, 2
+                )
+            }
+        }
 
     return {
-        "straight_distance_km": straight_distance_km,
-        "road_distance_km": road_distance_km,
-        "estimated_rail_distance_km": round(
-            estimated_rail_distance, 2
+        "straight_distance_km": round(straight_distance_km, 2),
+        "road_distance_km": (
+            round(road_distance_km, 2)
+            if road_distance_km is not None
+            else None
         ),
         "travelers": travelers,
         "currency": "INR",
         "trip_type": "round_trip",
-        "options": {
-            "train": round(
-                estimated_rail_distance
-                * train_per_km * 2 * travelers, 2
-            ),
-            "bus": round(
-                road_distance_km
-                * bus_per_km * 2 * travelers, 2
-            ),
-            "flight": round(
-                straight_distance_km
-                * flight_per_km * 2 * travelers, 2
-            )
-        }
+        "journey_type": (
+            "domestic" if is_domestic else "international"
+        ),
+        "price_status": "unverified_estimate",
+        "options": options
     }

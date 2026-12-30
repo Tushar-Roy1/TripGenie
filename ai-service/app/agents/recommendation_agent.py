@@ -119,31 +119,69 @@ def recommendation_agent(
     Always use the actual destination and research
     supplied for the current request.
 
-    ==========================================
-    RECOMMENDATION RULES
-    ==========================================
+    
+==========================================
+RECOMMENDATION RULES
+==========================================
 
-    - If itinerary validation is invalid, return an empty list.
-    - Recommend 5-7 additional experiences when suitable
-      options are supported by the available research.
-    - Recommend specific and destination-relevant places.
-    - Prioritize the user's selected interests.
-    - Consider the user's budget and travel pace.
-    - Do not repeat places or activities already present
-      in the existing itinerary.
-    - Avoid recommending generic activities without
-      a specific relevant location.
-    - Do not invent business names or attractions.
-    - Do not invent prices or claim live price verification.
-    - Use null for unknown costs and suggested days.
-    - Costs must be estimates, never verified live prices.
-    - Do not calculate remaining budget.
-    - Do not claim an activity is available without evidence.
-    - Categories must be one of:
-      Nature, Food, Adventure, Culture or Entertainment.
-    - Do not recommend activities that obviously conflict
-      with the trip's duration or travel pace.
-    - Avoid unnecessary duplication of similar experiences.
+- If itinerary validation is invalid, return an empty list.
+
+- Recommend 5-7 additional experiences only when
+  suitable options are supported by the available research.
+
+- Every recommendation must add something new
+  to the user's existing itinerary.
+
+- Carefully compare every proposed recommendation
+  against the EXISTING ITINERARY before including it.
+
+DUPLICATE EXCLUSION RULES:
+
+1. Never recommend an attraction already included
+   in the existing itinerary.
+
+2. Compare actual place names, not just exact text.
+
+3. Treat alternative names, shortened names,
+   spelling variations and commonly used names
+   for the same attraction as duplicates.
+
+4. Do not recommend an existing attraction again
+   under a different category or description.
+
+5. Do not recommend an experience that is already
+   explicitly included in the itinerary.
+
+6. Do not recommend a restaurant already included
+   in the itinerary.
+
+7. Before returning JSON, perform a final comparison
+   between all recommendations and the existing itinerary.
+
+8. If a proposed recommendation is already present,
+   remove it and replace it with a genuinely different
+   researched experience.
+
+9. Never invent a replacement just to reach 5-7 items.
+
+OTHER RULES:
+
+- Recommend specific and destination-relevant places.
+- Prioritize the user's selected interests.
+- Consider the user's budget and travel pace.
+- Use destination research as the primary source.
+- Do not invent business names or attractions.
+- Do not invent prices or claim live price verification.
+- Use null for unknown costs and suggested days.
+- Costs must be estimates, never verified live prices.
+- Do not calculate remaining budget.
+- Do not claim an activity is available without evidence.
+- Categories must be one of:
+  Nature, Food, Adventure, Culture or Entertainment.
+- Do not recommend activities that conflict with
+  the trip's duration or travel pace.
+- Avoid unnecessary duplication of similar experiences.
+
 
     ==========================================
     OUTPUT RULES

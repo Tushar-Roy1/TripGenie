@@ -24,6 +24,8 @@ class TripRequest(BaseModel):
     currency: str = "INR"
     interests: list[str] = Field(min_length=1)
     pace: str = "Balanced"
+    travelStyle: str = "Standard"
+    accommodationPreference: str = "3-Star"
 
 
 # Home endpoint

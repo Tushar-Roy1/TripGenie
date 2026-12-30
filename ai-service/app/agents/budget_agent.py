@@ -32,48 +32,57 @@ def budget_agent(
         "budget_optimization", {}
     )
 
+    # Transport information
+    transport_options = budget_calculation.get(
+        "transport_options", {}
+    )
+
+    selected_transport = budget_calculation.get(
+        "selected_transport",
+        "unknown"
+    )
+
+    journey_type = transport_options.get(
+        "journey_type",
+        "unknown"
+    )
+
+    price_status = transport_options.get(
+        "price_status",
+        "unverified_estimate"
+    )
+
+    available_options = transport_options.get(
+        "options", {}
+    )
+
     # Determine optimization instructions
-    if budget_optimization:
-        if budget_optimization.get("optimized", False):
-            optimization_instruction = """
-            The Python optimizer has successfully created
-            a proposed budget within the user's budget limit.
+    if budget_optimization.get("optimized", False):
+        optimization_instruction = """
+        The Python optimizer has successfully created
+        a proposed budget within the user's budget limit.
 
-            Explain:
-            - Original estimated expenditure.
-            - Optimized estimated expenditure.
-            - Proposed savings.
-            - Optimized remaining budget.
-            - Changes in the expense categories.
+        Explain the original expenditure, proposed expenditure,
+        savings and changes in expense categories.
 
-            Clearly explain that these are proposed reductions,
-            not confirmed market prices.
-            """
-        else:
-            optimization_instruction = """
-            The Python optimizer could not bring the trip
-            within the user's budget using the configured
-            expense reductions.
-
-            Explain the optimized estimate and how much
-            the trip still exceeds the budget.
-
-            Suggest reviewing the expense assumptions.
-            """
+        Clearly identify all reductions as proposals.
+        """
     else:
         optimization_instruction = """
-        No budget optimization result is available.
+        Automatic budget optimization is currently disabled.
 
-        Explain the original budget calculation and provide
-        general money-saving suggestions without inventing
-        optimized amounts.
+        Do not report that optimization failed.
+        Do not claim that savings or expense reductions occurred.
+
+        Explain the original budget calculation only.
+        Provide general money-saving suggestions without
+        inventing optimized amounts.
         """
 
     prompt = f"""
     You are the Budget Planning Agent of TripGenie.
 
-    Your responsibility is to explain the Python-calculated
-    travel budget and optimization results clearly and accurately.
+    Explain the Python-calculated travel budget accurately.
 
     TRAVEL DETAILS:
 
@@ -83,24 +92,44 @@ def budget_agent(
     Travelers: {travelers}
     Total group budget: {budget} {currency}
 
-    ORIGINAL PYTHON BUDGET CALCULATION (SOURCE OF TRUTH):
+    ORIGINAL PYTHON BUDGET CALCULATION:
 
     {budget_calculation}
+
+    TRANSPORT INFORMATION:
+
+    Journey Type: {journey_type}
+    Selected Transport: {selected_transport}
+    Price Status: {price_status}
+
+    Available Transport Estimates:
+    {available_options}
+
+    TRANSPORT REPORTING RULES:
+
+    1. Clearly identify whether the journey is domestic
+       or international.
+    2. Identify the selected transport option.
+    3. Explain that all calculated transport prices are
+       illustrative and unverified estimates.
+    4. Show minimum and maximum estimates for available
+       transport options.
+    5. If train or bus is None, display it as unavailable.
+    6. Do not invent prices for unavailable options.
+    7. Do not add alternative transport costs to the
+       original budget.
+    8. Only the selected transport estimate is included
+       in the original budget calculation.
+    9. Do not describe illustrative prices as live fares
+       or confirmed booking prices.
 
     BUDGET OPTIMIZATION RESULTS:
 
     {budget_optimization}
 
-    TRANSPORT OPTIONS:
+    OPTIMIZATION GUIDANCE:
 
-    Explain the available train, bus and flight estimates
-    provided inside the Python budget calculation.
-
-    - Clearly identify these as illustrative estimates.
-    - Mention that train is currently used as the default
-      transport option in the original total budget.
-    - Show alternative bus and flight estimates separately.
-    - Do not add alternative transport costs to the total.
+    {optimization_instruction}
 
     YOUR TASKS:
 
@@ -109,16 +138,11 @@ def budget_agent(
     3. Show original total estimated expenditure.
     4. Show original remaining budget.
     5. Explain the original budget status.
-    6. Show transport options separately.
-    7. Explain the budget optimization results.
-    8. Show optimized expense breakdown when available.
-    9. Show proposed savings and optimized remaining budget.
-    10. Suggest practical ways to save money.
-    11. Explain important assumptions.
-
-    BUDGET OPTIMIZATION GUIDANCE:
-
-    {optimization_instruction}
+    6. Show domestic or international transport options.
+    7. Identify the selected transport.
+    8. Explain budget optimization status.
+    9. Provide practical money-saving suggestions.
+    10. Explain important assumptions.
 
     STRICT CALCULATION RULES:
 
@@ -128,32 +152,25 @@ def budget_agent(
     - Do not invent expense amounts or savings.
     - Do not invent accommodation nights.
     - Do not invent per-person amounts.
-    - Clearly identify all figures as estimates.
-    - Do not describe proposed reductions as confirmed prices.
-    - Never replace the original budget status with the
-      optimized budget status.
-    - If the original budget is over budget but the
-      optimized budget is within budget, explain both
-      statuses separately.
-    - If optimization data is unavailable, do not invent it.
+    - Clearly identify figures as estimates.
+    - Do not describe unverified estimates as confirmed prices.
+    - Never replace the original budget status.
+    - Do not claim optimization occurred when disabled.
+    - Do not include alternative transport costs in the total.
+    - If transport data is unavailable, say so.
 
     ORIGINAL BUDGET STATUS:
-
     {budget_status}
 
     ORIGINAL TOTAL EXPENSE:
-
     {total_expense} {currency}
 
     ORIGINAL REMAINING BUDGET:
-
     {remaining_budget} {currency}
 
     OUTPUT FORMAT:
 
     # Trip Budget Report
-
-    Include:
 
     1. Trip Overview
     2. Original Expense Breakdown (Markdown table)
@@ -161,17 +178,16 @@ def budget_agent(
     4. Original Remaining Budget
     5. Original Budget Status
     6. Transport Options
-    7. Budget Optimization Results
-    8. Optimized Expense Breakdown
+    7. Selected Transport
+    8. Budget Optimization Results
     9. Money-Saving Suggestions
     10. Important Assumptions
 
-    Make the report concise, readable and user-friendly.
+    Make the report concise and user-friendly.
 
     IMPORTANT:
-
-    Your job is to explain Python calculations and
-    optimization results. Never change the calculated figures.
+    Your job is to explain Python calculations.
+    Never change the calculated figures.
     """
 
     response = llm.invoke(prompt)

@@ -96,6 +96,9 @@ export default function Home() {
   const [budget, setBudget] = useState("500");
   const [currency, setCurrency] = useState("INR");
   const [pace, setPace] = useState("Balanced");
+  const [travelStyle, setTravelStyle] = useState("Standard");
+  const [accommodationPreference, setAccommodationPreference] =
+  useState("3-star");
 
   const [selectedInterests, setSelectedInterests] =
     useState<string[]>(["Nature", "Food"]);
@@ -397,6 +400,8 @@ async function handleSubmit(
         currency,
         interests: selectedInterests,
         pace,
+        travelStyle,
+        accommodationPreference,
       }),
     });
 
@@ -895,6 +900,48 @@ const updatedTrips = editingTripId
               <option>Packed with activities</option>
             </select>
           </div>
+          {/* Travel Style */}
+<div className="form-grid">
+  <div className="field-group">
+    <label htmlFor="travelStyle">
+      Preferred travel style
+    </label>
+
+    <select
+      className="standalone-select"
+      id="travelStyle"
+      value={travelStyle}
+      onChange={(e) => setTravelStyle(e.target.value)}
+    >
+      <option value="Budget">Budget</option>
+      <option value="Standard">Standard</option>
+      <option value="Premium">Premium</option>
+      <option value="Luxury">Luxury</option>
+    </select>
+  </div>
+
+  {/* Accommodation Preference */}
+  <div className="field-group">
+    <label htmlFor="accommodationPreference">
+      Accommodation preference
+    </label>
+
+    <select
+      className="standalone-select"
+      id="accommodationPreference"
+      value={accommodationPreference}
+      onChange={(e) =>
+        setAccommodationPreference(e.target.value)
+      }
+    >
+      <option value="Hostel">Hostel</option>
+      <option value="3-star">3-star hotel</option>
+      <option value="4-star">4-star hotel</option>
+      <option value="5-star">5-star hotel</option>
+      <option value="Luxury Resort">Luxury resort</option>
+    </select>
+  </div>
+</div>
 
           <button
   className="generate-button"

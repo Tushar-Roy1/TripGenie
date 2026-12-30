@@ -8,7 +8,7 @@ from app.agents.destination_agent import destination_agent
 from app.agents.budget_agent import budget_agent
 from app.agents.itinerary_agent import itinerary_agent
 from app.agents.recommendation_agent import recommendation_agent
-
+from app.services.expense_estimator import get_expense_rates
 from app.services.budget_optimizer import optimize_trip_budget
 from app.services.final_budget_summary import create_final_budget_summary
 from app.services.budget_calculator import calculate_trip_budget
@@ -42,6 +42,8 @@ class TripState(TypedDict, total=False):
     currency: str
     interests: list[str]
     pace: str
+    travelStyle: str
+    accommodationPreference: str
 
     itinerary_validation: dict
     budget_calculation: dict
@@ -86,6 +88,7 @@ def run_destination_agent(state: TripState):
 # Agent 2: Budget Agent
 # ==========================================
 
+
 def run_budget_agent(state: TripState):
     start = time.time()
     print("\n[START] Budget Agent")
@@ -105,7 +108,25 @@ def run_budget_agent(state: TripState):
                 "Unable to find departure city or destination coordinates."
             )
 
-        # Step 2: Calculate straight-line distance
+        # Step 2: Identify domestic or international journey
+        departure_country = departure.get("country_code")
+        destination_country = destination.get("country_code")
+
+        if not departure_country or not destination_country:
+            raise ValueError(
+                "Unable to identify departure or destination country."
+            )
+
+        is_domestic = (
+            departure_country == destination_country
+        )
+
+        print("\n[DEBUG] Transport Type")
+        print("Domestic Trip:", is_domestic)
+        print("Departure Country:", departure_country)
+        print("Destination Country:", destination_country)
+
+        # Step 3: Calculate straight-line distance
         straight_distance = calculate_distance(
             departure["latitude"],
             departure["longitude"],
@@ -113,28 +134,73 @@ def run_budget_agent(state: TripState):
             destination["longitude"]
         )
 
-        # Step 3: Calculate road distance
-        road_distance = get_road_distance(
-            departure,
-            destination
-        )
+        # Step 4: Calculate road distance only for domestic trips
+        road_distance = None
 
-        if road_distance is None:
-            raise ValueError(
-                "Unable to calculate road distance for this route."
+        if is_domestic:
+            road_distance = get_road_distance(
+                departure,
+                destination
             )
 
-        # Step 4: Estimate transport costs
+            if road_distance is None:
+                raise ValueError(
+                    "Unable to calculate domestic road distance."
+                )
+
+        # Step 5: Estimate transport costs
         transport_estimate = estimate_transport_cost(
             straight_distance_km=straight_distance,
             road_distance_km=road_distance,
-            travelers=state["travelers"]
+            travelers=state["travelers"],
+            is_domestic=is_domestic
         )
 
-        # Step 5: Calculate duration and accommodation
+        print("\n[DEBUG] Transport Estimate")
+        print(transport_estimate)
+
+        # Select default transport
+        selected_transport = (
+            "train" if is_domestic else "flight"
+        )
+
+        selected_transport_data = transport_estimate[
+            "options"
+        ][selected_transport]
+
+        if not selected_transport_data:
+            raise ValueError(
+                f"No estimate available for {selected_transport}."
+            )
+
+        transport_total = selected_transport_data[
+            "estimated_total"
+        ]
+
+        # Step 6: Calculate duration and accommodation
         duration = state["duration"]
         nights = max(duration - 1, 0)
-        accommodation_rate = 1500
+
+        # Get destination-aware expense rates
+        expense_rates = get_expense_rates(
+            destination=state["destination"],
+            travel_style=state.get(
+                "travelStyle",
+                "Standard"
+            ),
+            accommodation_preference=state.get(
+                "accommodationPreference",
+                "3-Star"
+            )
+        )
+
+        accommodation_rate = expense_rates["accommodation"]
+        food_rate = expense_rates["food"]
+        activities_rate = expense_rates["activities"]
+        miscellaneous_rate = expense_rates["miscellaneous"]
+
+        print("\n[DEBUG] Destination Expense Rates")
+        print(expense_rates)
 
         print("\n[DEBUG] Budget Calculation Inputs")
         print("Duration:", duration)
@@ -144,31 +210,36 @@ def run_budget_agent(state: TripState):
             "Expected accommodation cost:",
             nights * accommodation_rate
         )
+        print("Selected transport:", selected_transport)
+        print("Transport total:", transport_total)
 
-        # Step 6: Calculate original trip budget
-        # Train is currently the default transport option.
+        # Step 7: Calculate original trip budget
         budget_calculation = calculate_trip_budget(
             budget=state["budget"],
             duration=duration,
             travelers=state["travelers"],
             nights=nights,
             accommodation_per_night=accommodation_rate,
-            food_per_person_per_day=250,
+            food_per_person_per_day=food_rate,
             transport_per_person=(
-                transport_estimate["options"]["train"]
-                / state["travelers"]
+                transport_total / state["travelers"]
             ),
-            activities_per_person=750,
-            miscellaneous_per_person=250
+            activities_per_person=activities_rate,
+            miscellaneous_per_person=miscellaneous_rate
         )
 
-        # Step 7: Run automatic budget optimization
-        optimization_result = optimize_trip_budget(
-            budget_calculation=budget_calculation,
-            currency=state["currency"]
-        )
+        # Step 8: Keep automatic optimization disabled
+        optimization_result = {
+            "optimized": False,
+            "message": "Automatic optimization is disabled.",
+            "original_total": budget_calculation["total_expense"],
+            "optimized_total": budget_calculation["total_expense"],
+            "savings": 0,
+            "currency": state["currency"],
+            "optimized_expenses": budget_calculation["expenses"]
+        }
 
-        # Step 8: Attach optimization and transport results
+        # Step 9: Attach optimization and transport results
         budget_calculation["budget_optimization"] = (
             optimization_result
         )
@@ -177,10 +248,14 @@ def run_budget_agent(state: TripState):
             transport_estimate
         )
 
+        budget_calculation["selected_transport"] = (
+            selected_transport
+        )
+
         print("\n[DEBUG] Budget Optimization:")
         print(optimization_result)
 
-        # Step 9: Generate AI budget report
+        # Step 10: Generate AI budget report
         result = budget_agent(
             destination=state["destination"],
             departureCity=state["departureCity"],

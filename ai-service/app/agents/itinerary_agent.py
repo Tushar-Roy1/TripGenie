@@ -12,6 +12,7 @@ llm = ChatGoogleGenerativeAI(
 )
 
 
+
 def itinerary_agent(
     destination: str,
     duration: int,
@@ -33,12 +34,6 @@ OTHER AGENT RESULTS:
 
 Destination Agent Research:
 {destination_context}
-
-Budget Agent Analysis:
-{budget_context}
-
-PYTHON BUDGET CALCULATION (SOURCE OF TRUTH):
-{budget_calculation}
 
 USER TRAVEL DETAILS:
 
@@ -137,13 +132,6 @@ PLACE-SPECIFIC ITINERARY RULES
 
 2. Use complete commonly recognized names.
 
-Examples:
-- Digha Mohana (Fish Market)
-- Udaipur Beach
-- Marine Aquarium and Research Centre (MARC)
-- Amarabati Park
-- Old Digha Sea Beach
-
 3. Do not shorten actual place names unnecessarily.
 
 4. Never use generic attraction names such as:
@@ -211,26 +199,37 @@ PLANNING RULES
 ==================================================
 
 1. Use Destination Agent research.
-2. Use Budget Agent spending recommendations.
-3. Group geographically nearby attractions.
-4. Consider travel time between places.
-5. Include meals and relaxation breaks.
-6. Prioritize selected interests.
-7. Match the requested travel pace.
-8. Prefer practical activities compatible with the budget.
-9. Avoid unnecessary repetition.
+2. Group geographically nearby attractions.
+3. Consider travel time between places.
+4. Include meals and relaxation breaks.
+5. Prioritize selected interests.
+6. Match the requested travel pace.
+7. Avoid unnecessary repetition.
 
 ==================================================
 BUDGET CONSISTENCY RULES
 ==================================================
 
-- Treat Python budget calculation as the source of truth.
-- Do not modify or recalculate its amounts.
-- Do not invent accommodation rates or nights.
-- Do not invent activity prices.
-- Never claim prices are verified without evidence.
-- Distinguish suggested activities from calculated expenses.
-- Explain when the requested budget is insufficient.
+IMPORTANT:
+
+The Itinerary Agent is NOT responsible for
+calculating, estimating or reporting trip expenses.
+
+Python's budget calculator is the only source
+of truth for budget calculations.
+
+Therefore:
+
+1. Do not calculate total trip expenditure.
+2. Do not calculate remaining budget.
+3. Do not calculate budget overruns or savings.
+4. Do not recommend changing accommodation or
+   transport to fit a budget.
+5. Do not generate a budget summary or budget note.
+6. Do not repeat any budget calculation.
+7. Do not invent activity prices or accommodation costs.
+8. Do not claim prices are verified.
+9. Focus only on generating the itinerary.
 
 ==================================================
 IMPORTANT
@@ -257,6 +256,7 @@ Before responding, verify:
 6. Meals are separate from sightseeing.
 7. No fictional places or businesses are included.
 8. No nested activity bullets are present.
+9. No budget summary or budget calculation is included.
 
 Return a complete, readable Markdown itinerary.
 """
