@@ -664,9 +664,13 @@ async function handleSaveTrip() {
         <strong>{session.user.name || "Traveler"}</strong>
         <p>{session.user.email}</p>
 
-        <button type="button" onClick={() => signOut()}>
-          Logout
-        </button>
+        <button
+  type="button"
+  className="sidebar-logout-btn"
+  onClick={() => signOut({ callbackUrl: "/" })}
+>
+  Logout
+</button>
       </div>
     </>
   ) : (
