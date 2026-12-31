@@ -1,12 +1,14 @@
 
 "use client";
 
-import { useState,useEffect } from "react";
+import { useState, useEffect } from "react";
+import { useSession, signIn, signOut } from "next-auth/react";
 import dynamic from "next/dynamic";
 import ItineraryResults from "@/components/itinerary-results";
 import DayWiseItinerary from "@/components/day-wise-itinerary";
 import type { Attraction } from "@/lib/types";
 import { parseAIItinerary } from "@/lib/mock-itinerary";
+import { useRouter } from "next/navigation";
 
 import {
   Compass,
@@ -88,6 +90,8 @@ function formatAIActivityTime(time: string) {
 }
 
 export default function Home() {
+  const router = useRouter();
+  const { data: session, status } = useSession();
   const [destination, setDestination] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -126,44 +130,58 @@ export default function Home() {
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 // Restore saved itinerary when opening from My Trips
+
 useEffect(() => {
   const params = new URLSearchParams(window.location.search);
   const tripId = params.get("tripId");
 
   if (!tripId) return;
 
-  try {
-    const savedTrips = JSON.parse(
-      localStorage.getItem("tripgenie-saved-trips") || "[]"
-    );
+  async function restoreSavedTrip() {
+    try {
+      const response = await fetch("/api/trips");
+      const data = await response.json();
 
-    const savedTrip = savedTrips.find(
-      (trip: { id: string }) => trip.id === tripId
-    );
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to fetch saved trips.");
+      }
 
-    if (!savedTrip) return;
-    setEditingTripId(savedTrip.id);
-    setDestination(savedTrip.destination || "");
-    setDepartureCity(savedTrip.departureCity || "");
-    setStartDate(savedTrip.startDate || "");
-    setEndDate(savedTrip.endDate || "");
-    setTravelers(savedTrip.travelers || "1");
-    setBudget(savedTrip.budget || "500");
-    setCurrency(savedTrip.currency || "USD");
-    setPace(savedTrip.pace || "Balanced");
+      const savedTrip = data.trips.find(
+        (trip: { id: string }) => trip.id === tripId
+      );
 
-    setSelectedInterests(savedTrip.selectedInterests || []);
-    setSelectedAttractions(savedTrip.selectedAttractions || []);
-    setDayAssignments(savedTrip.dayAssignments || {});
-    setActivityTimes(savedTrip.activityTimes || {});
-    setActivityDurations(savedTrip.activityDurations || {});
+      if (!savedTrip) {
+        alert("Saved trip not found.");
+        return;
+      }
 
-    setEditingTripId(null);
-    setGenerated(true);
-  } catch (error) {
-    console.error("Error restoring saved trip:", error);
+      setEditingTripId(savedTrip.id);
+      setDestination(savedTrip.destination || "");
+      setDepartureCity(savedTrip.departureCity || "");
+      setStartDate(savedTrip.startDate || "");
+      setEndDate(savedTrip.endDate || "");
+      setTravelers(savedTrip.travelers || "1");
+      setBudget(savedTrip.budget || "500");
+      setCurrency(savedTrip.currency || "USD");
+      setPace(savedTrip.pace || "Balanced");
+
+      setSelectedInterests(savedTrip.selectedInterests || []);
+      setSelectedAttractions(savedTrip.selectedAttractions || []);
+      setDayAssignments(savedTrip.dayAssignments || {});
+      setActivityTimes(savedTrip.activityTimes || {});
+      setActivityDurations(savedTrip.activityDurations || {});
+
+      setGenerated(true);
+
+    } catch (error) {
+      console.error("Error restoring saved trip:", error);
+      alert("Unable to restore your saved trip.");
+    }
   }
+
+  restoreSavedTrip();
 }, []);
+
   // Add attraction without duplicates
  function handleAddAttraction(
   attraction: Attraction,
@@ -485,7 +503,8 @@ setGenerated(true);
 }
 
   // Save complete itinerary to localStorage
-function handleSaveTrip() {
+
+async function handleSaveTrip() {
   const newTrip = {
     id: editingTripId || String(Date.now()),
     savedAt: new Date().toISOString(),
@@ -507,36 +526,33 @@ function handleSaveTrip() {
   };
 
   try {
-    const existingTrips = JSON.parse(
-      localStorage.getItem("tripgenie-saved-trips") || "[]"
-    );
+    const response = await fetch("/api/trips", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(newTrip),
+    });
 
-    const filteredTrips = existingTrips.filter(
-  (trip: { destination: string; startDate: string; endDate: string }) =>
-    !(
-      trip.destination === newTrip.destination &&
-      trip.startDate === newTrip.startDate &&
-      trip.endDate === newTrip.endDate
-    )
-);
+    const data = await response.json();
 
-const updatedTrips = editingTripId
-  ? existingTrips.map((trip: { id: string }) =>
-      trip.id === editingTripId ? newTrip : trip
-    )
-  : [...filteredTrips, newTrip];
-
-    localStorage.setItem(
-      "tripgenie-saved-trips",
-      JSON.stringify(updatedTrips)
-    );
+    if (!response.ok || !data.success) {
+      throw new Error(data.message || "Unable to save your trip.");
+    }
 
     alert("Your trip has been saved successfully!");
+
   } catch (error) {
     console.error("Error saving trip:", error);
-    alert("Unable to save your trip. Please try again.");
+
+    alert(
+      error instanceof Error
+        ? error.message
+        : "Unable to save your trip. Please try again."
+    );
   }
 }
+
 
   const tripDays =
     startDate && endDate && endDate >= startDate
@@ -619,13 +635,54 @@ const updatedTrips = editingTripId
       <p>Create a personalized itinerary with AI.</p>
     </div>
 
-    <div className="profile">
-      <div className="avatar">T</div>
-      <div>
-        <strong>Traveler</strong>
-        <p>Free plan</p>
+ 
+
+<div className="profile">
+  {status === "loading" ? (
+    <p>Loading profile...</p>
+  ) : session?.user ? (
+    <>
+      <div className="avatar">
+        {session.user.image ? (
+          <img
+            src={session.user.image}
+            alt={session.user.name || "User"}
+            referrerPolicy="no-referrer"
+            style={{
+              width: "100%",
+              height: "100%",
+              borderRadius: "50%",
+              objectFit: "cover",
+            }}
+          />
+        ) : (
+          session.user.name?.charAt(0).toUpperCase() || "T"
+        )}
       </div>
-    </div>
+
+      <div>
+        <strong>{session.user.name || "Traveler"}</strong>
+        <p>{session.user.email}</p>
+
+        <button type="button" onClick={() => signOut()}>
+          Logout
+        </button>
+      </div>
+    </>
+  ) : (
+    <div className="auth-buttons">
+  <button
+    type="button"
+    className="sidebar-auth-btn"
+    onClick={() => router.push("/login")}
+  >
+    Login / Sign Up
+  </button>
+</div>
+  )}
+</div>
+
+
 
   </div>
 </aside>

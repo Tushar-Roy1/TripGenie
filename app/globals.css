@@ -4062,3 +4062,19 @@ input::placeholder {
     font-size: 17px;
   }
 }
+.sidebar-auth-btn {
+  width: 100%;
+  padding: 11px 14px;
+  border: none;
+  border-radius: 10px;
+  background: #6654df;
+  color: white;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.sidebar-auth-btn:hover {
+  background: #5543cb;
+}

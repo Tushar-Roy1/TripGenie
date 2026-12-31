@@ -1,28 +1,56 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
+import { auth } from "@/auth";
 import connectDB from "@/lib/mongodb";
 import SharedTrip from "@/models/SharedTrip";
+import Trip from "@/models/Trip";
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { tripData } = body;
+    // Verify logged-in user
+    const session = await auth();
 
-    if (!tripData || !tripData.destination) {
+    if (!session?.user?.email) {
       return NextResponse.json(
-        { success: false, message: "Invalid trip data" },
+        { success: false, message: "Please log in first." },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json();
+    const { tripId } = body;
+
+    if (!tripId) {
+      return NextResponse.json(
+        { success: false, message: "Trip ID is required." },
         { status: 400 }
       );
     }
 
     await connectDB();
 
+    const userEmail = session.user.email.toLowerCase();
+
+    // Find trip belonging to logged-in user
+    const savedTrip = await Trip.findOne({
+      userEmail,
+      tripId: String(tripId),
+    }).lean();
+
+    if (!savedTrip) {
+      return NextResponse.json(
+        { success: false, message: "Trip not found or access denied." },
+        { status: 404 }
+      );
+    }
+
+    // Create public share link
     const shareId = randomUUID();
 
     await SharedTrip.create({
       shareId,
-      tripData,
+      tripData: savedTrip.tripData,
     });
 
     return NextResponse.json({
@@ -34,7 +62,7 @@ export async function POST(request: NextRequest) {
     console.error("Share API error:", error);
 
     return NextResponse.json(
-      { success: false, message: "Unable to share itinerary" },
+      { success: false, message: "Unable to share itinerary." },
       { status: 500 }
     );
   }
@@ -47,7 +75,7 @@ export async function GET(request: NextRequest) {
 
     if (!shareId) {
       return NextResponse.json(
-        { success: false, message: "Share ID is required" },
+        { success: false, message: "Share ID is required." },
         { status: 400 }
       );
     }
@@ -60,7 +88,7 @@ export async function GET(request: NextRequest) {
 
     if (!sharedTrip) {
       return NextResponse.json(
-        { success: false, message: "Shared trip not found" },
+        { success: false, message: "Shared trip not found." },
         { status: 404 }
       );
     }
@@ -73,7 +101,7 @@ export async function GET(request: NextRequest) {
     console.error("Get shared trip error:", error);
 
     return NextResponse.json(
-      { success: false, message: "Unable to retrieve shared trip" },
+      { success: false, message: "Unable to retrieve shared trip." },
       { status: 500 }
     );
   }
